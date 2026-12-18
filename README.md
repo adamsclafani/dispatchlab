@@ -74,8 +74,18 @@ It exits with status 1 when the solution is infeasible.
 Travel times default to straight-line distance times a detour factor of 1.3 at
 25 km/h; see `dispatchlab solve --help` for the options.
 
-`--solver` picks the solver: `greedy` (cheapest insertion), `ls` (greedy followed by
-first-improvement local search) or `ls-best` (best-improvement local search).
+`--solver` picks the solver:
+
+| Solver | Method |
+| --- | --- |
+| `greedy` | Cheapest insertion |
+| `ls`, `ls-best` | Greedy followed by first- or best-improvement local search |
+| `alns` | Adaptive large neighborhood search, minimizing distance |
+| `alns-vehicles` | ALNS minimizing vehicles first, then distance, as Li & Lim ranks results |
+| `ortools`, `ortools-vehicles` | Google OR-Tools routing, as a reference; needs `uv sync --extra ortools` |
+
+ALNS and OR-Tools search until `--time-limit` (default 10 s for OR-Tools; ALNS stops
+after 1000 iterations without improvement).
 
 ## Benchmarks
 
@@ -95,6 +105,11 @@ the best known distances from +71.7% to +12.8%, and needs 488 vehicles where gre
 592 and the best known solutions 402. All 56 instances take 11.5 s in total. How the
 moves are checked quickly and tested is described in
 [docs/local-search.md](docs/local-search.md).
+
+With 30 s per instance, ALNS (`alns-vehicles`) matches the best known vehicle count on
+51 of 56 instances and the best known solution exactly on 46, needing 407 vehicles in
+all. OR-Tools with the same limit needs 431 and matches 15. The design, tuning, full
+comparison and the cases where ALNS is weaker are in [docs/alns.md](docs/alns.md).
 
 ## The problem format
 
@@ -154,6 +169,7 @@ dispatchlab uses [uv](https://docs.astral.sh/uv/) and requires Python 3.12 or ne
 
 ```bash
 uv sync                      # create .venv and install dependencies
+uv sync --extra ortools      # also install OR-Tools, for the reference solver
 uv run pytest                # tests, including hypothesis property tests
 uv run ruff check .          # lint
 uv run ruff format .         # format
@@ -161,7 +177,8 @@ uv run mypy                  # strict type checking
 ```
 
 CI runs lint, formatting, mypy and the test suite on Python 3.12 and 3.13 for every
-push to `main` and every pull request.
+push to `main` and every pull request, and the OR-Tools tests in a separate job with
+the extra installed. Without it they are skipped.
 
 ### Project layout
 
@@ -192,7 +209,7 @@ Each milestone is tracked as a GitHub issue.
 | M1 | Weeks 2-3 | Feasibility checker, haversine matrix, greedy insertion solver, CLI | Done |
 | M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | Done |
 | M3 | Weeks 5-6 | Local search operators with property-based tests | Done |
-| M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Planned |
+| M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Done |
 | M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Planned |
 | M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Planned |
 
