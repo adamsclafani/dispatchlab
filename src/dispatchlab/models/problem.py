@@ -9,7 +9,7 @@ from typing import Self
 from pydantic import model_validator
 
 from dispatchlab.models.entities import Driver, Order, Vehicle
-from dispatchlab.models.primitives import DomainModel
+from dispatchlab.models.primitives import AnyLocation, DomainModel, PlanarLocation
 
 
 def _repeated(ids: Iterable[str]) -> list[str]:
@@ -41,10 +41,27 @@ class Problem(DomainModel):
             errors.append(f"drivers reference unknown vehicles: {unknown}")
         if shared := _repeated(d.vehicle_id for d in self.drivers):
             errors.append(f"vehicles assigned to more than one driver: {shared}")
+        if len({type(loc) for loc in self.locations()}) > 1:
+            errors.append("problem mixes lat/lon and x/y locations; use one kind throughout")
 
         if errors:
             raise ValueError("; ".join(errors))
         return self
+
+    def locations(self) -> list[AnyLocation]:
+        """Every location in the problem: depots first, then pickups and deliveries."""
+        out: list[AnyLocation] = []
+        for d in self.drivers:
+            out += [d.start_location, d.return_location]
+        for o in self.orders:
+            out += [o.pickup, o.delivery]
+        return out
+
+    @property
+    def is_planar(self) -> bool:
+        """True when the problem uses x/y coordinates rather than latitude and longitude."""
+        locations = self.locations()
+        return bool(locations) and isinstance(locations[0], PlanarLocation)
 
     # Lookups. cached_property writes straight to the instance __dict__, which is
     # compatible with frozen pydantic models.

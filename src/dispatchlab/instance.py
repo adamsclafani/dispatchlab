@@ -15,8 +15,13 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 from typing import NamedTuple
 
-from dispatchlab.matrix import HaversineProvider, MatrixProvider, TravelMatrix
-from dispatchlab.models import Location, Problem, Stop, StopKind, TimeWindow
+from dispatchlab.matrix import (
+    EuclideanProvider,
+    HaversineProvider,
+    MatrixProvider,
+    TravelMatrix,
+)
+from dispatchlab.models import AnyLocation, Problem, Stop, StopKind, TimeWindow
 
 
 class NodeKind(IntEnum):
@@ -27,7 +32,7 @@ class NodeKind(IntEnum):
 
 
 class _Row(NamedTuple):
-    location: Location
+    location: AnyLocation
     kind: NodeKind
     order: int
     window: TimeWindow
@@ -41,7 +46,7 @@ class NodeIndex:
     """Flat, per-node view of a :class:`Problem`. Build it with :meth:`from_problem`."""
 
     problem: Problem
-    locations: tuple[Location, ...]
+    locations: tuple[AnyLocation, ...]
     kind: tuple[NodeKind, ...]
     order: tuple[int, ...]
     """Order position for pickup and delivery nodes, -1 for depots."""
@@ -149,6 +154,14 @@ class Instance:
 
     @classmethod
     def build(cls, problem: Problem, provider: MatrixProvider | None = None) -> "Instance":
+        """Index ``problem`` and build its matrix.
+
+        Without a provider, lat/lon problems use :class:`HaversineProvider` with default
+        settings and x/y problems use :class:`EuclideanProvider` (travel time equals
+        distance).
+        """
         nodes = NodeIndex.from_problem(problem)
-        matrix = (provider or HaversineProvider()).build(nodes.locations)
+        if provider is None:
+            provider = EuclideanProvider() if problem.is_planar else HaversineProvider()
+        matrix = provider.build(nodes.locations)
         return cls(problem=problem, nodes=nodes, matrix=matrix)

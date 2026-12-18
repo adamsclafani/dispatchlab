@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 
 from dispatchlab.matrix import CachedProvider, HaversineProvider, TravelMatrix
-from dispatchlab.models import Location
+from dispatchlab.models import AnyLocation, Location
 
 POINTS = [Location(lat=52.37, lon=4.89), Location(lat=52.36, lon=4.88)]
 
@@ -15,7 +15,7 @@ class CountingProvider:
     inner: HaversineProvider = field(default_factory=HaversineProvider)
     calls: int = 0
 
-    def build(self, locations: Sequence[Location]) -> TravelMatrix:
+    def build(self, locations: Sequence[AnyLocation]) -> TravelMatrix:
         self.calls += 1
         return self.inner.build(locations)
 

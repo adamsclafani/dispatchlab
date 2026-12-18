@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from dispatchlab.matrix.base import MatrixProvider, TravelMatrix
-from dispatchlab.models import Location
+from dispatchlab.models import AnyLocation
 
 
 @dataclass(frozen=True)
@@ -29,13 +29,13 @@ class CachedProvider:
     def cache_key(self) -> str:
         return self.inner.cache_key()
 
-    def path_for(self, locations: Sequence[Location]) -> Path:
+    def path_for(self, locations: Sequence[AnyLocation]) -> Path:
         digest = hashlib.sha256(self.inner.cache_key().encode())
-        coords = np.array([(loc.lat, loc.lon) for loc in locations], dtype=np.float64)
+        coords = np.array([loc.coords() for loc in locations], dtype=np.float64)
         digest.update(coords.tobytes())
         return self.cache_dir / f"{digest.hexdigest()}.npz"
 
-    def build(self, locations: Sequence[Location]) -> TravelMatrix:
+    def build(self, locations: Sequence[AnyLocation]) -> TravelMatrix:
         path = self.path_for(locations)
         cached = _load(path, len(locations))
         if cached is not None:

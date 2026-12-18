@@ -5,10 +5,10 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 
 from dispatchlab.models.primitives import (
+    AnyLocation,
     DomainModel,
     Identifier,
     Load,
-    Location,
     Seconds,
     TimeWindow,
 )
@@ -18,8 +18,8 @@ class Order(DomainModel):
     """A paired pickup and delivery that must be served by the same vehicle, pickup first."""
 
     id: Identifier
-    pickup: Location
-    delivery: Location
+    pickup: AnyLocation
+    delivery: AnyLocation
     pickup_window: TimeWindow
     delivery_window: TimeWindow
     pickup_service_time: Seconds = 0.0
@@ -58,8 +58,8 @@ class Driver(DomainModel):
 
     id: Identifier
     vehicle_id: Identifier
-    start_location: Location
-    end_location: Location | None = None
+    start_location: AnyLocation
+    end_location: AnyLocation | None = None
     """Where the shift ends. ``None`` means the driver returns to ``start_location``."""
     shift: TimeWindow
     breaks: tuple[Break, ...] = ()
@@ -72,5 +72,5 @@ class Driver(DomainModel):
         return self
 
     @property
-    def return_location(self) -> Location:
+    def return_location(self) -> AnyLocation:
         return self.end_location if self.end_location is not None else self.start_location

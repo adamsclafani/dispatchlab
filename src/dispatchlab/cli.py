@@ -13,7 +13,12 @@ from dispatchlab import __version__
 from dispatchlab.feasibility import BreakVisit, FeasibilityReport, RouteSchedule, check_solution
 from dispatchlab.feasibility.violations import clock, duration
 from dispatchlab.instance import Instance
-from dispatchlab.matrix import CachedProvider, HaversineProvider, MatrixProvider
+from dispatchlab.matrix import (
+    CachedProvider,
+    EuclideanProvider,
+    HaversineProvider,
+    MatrixProvider,
+)
 from dispatchlab.models import Problem, Solution
 from dispatchlab.solvers import SOLVERS, get_solver
 
@@ -31,7 +36,11 @@ def build_parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", metavar="COMMAND")
 
     matrix = argparse.ArgumentParser(add_help=False)
-    group = matrix.add_argument_group("travel matrix")
+    group = matrix.add_argument_group(
+        "travel matrix",
+        "Speed and detour apply to lat/lon problems. Problems with x/y coordinates use "
+        "Euclidean distance with travel time equal to distance.",
+    )
     group.add_argument(
         "--speed-kmh", type=float, default=25.0, help="average speed (default: %(default)s)"
     )
@@ -89,8 +98,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_USAGE
 
 
-def _provider(args: argparse.Namespace) -> MatrixProvider:
-    provider: MatrixProvider = HaversineProvider(args.speed_kmh, args.detour_factor)
+def _provider(args: argparse.Namespace, problem: Problem) -> MatrixProvider:
+    """Haversine for lat/lon problems; Euclidean (time = distance) for x/y problems."""
+    provider: MatrixProvider
+    if problem.is_planar:
+        provider = EuclideanProvider()
+    else:
+        provider = HaversineProvider(args.speed_kmh, args.detour_factor)
     if args.cache_dir is not None:
         provider = CachedProvider(provider, args.cache_dir)
     return provider
@@ -98,7 +112,7 @@ def _provider(args: argparse.Namespace) -> MatrixProvider:
 
 def _solve(args: argparse.Namespace) -> int:
     problem = Problem.from_json_file(args.problem)
-    instance = Instance.build(problem, _provider(args))
+    instance = Instance.build(problem, _provider(args, problem))
     solver = get_solver(args.solver)
     solution = solver.solve(instance, seed=args.seed, time_limit=args.time_limit)
     report = check_solution(instance, solution)
@@ -119,7 +133,7 @@ def _solve(args: argparse.Namespace) -> int:
 def _check(args: argparse.Namespace) -> int:
     problem = Problem.from_json_file(args.problem)
     solution = Solution.model_validate_json(args.solution.read_bytes())
-    instance = Instance.build(problem, _provider(args))
+    instance = Instance.build(problem, _provider(args, problem))
     report = check_solution(instance, solution)
     print_report(instance, solution, report, sys.stdout, title=f"Solution: {args.solution}")
     return EXIT_OK if report.is_feasible else EXIT_INFEASIBLE
