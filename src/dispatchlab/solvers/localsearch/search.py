@@ -69,6 +69,9 @@ class LocalSearch:
     passed on to the construction.
     """
 
+    uses_seed = False
+    """The result does not depend on the seed, so benchmarks run it once."""
+
     def __init__(
         self,
         operators: Sequence[str | Operator] = DEFAULT_OPERATORS,

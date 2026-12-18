@@ -81,6 +81,9 @@ class OrTools:
     search has no random seed, so only the time limit makes runs differ.
     """
 
+    uses_seed = False
+    """The result does not depend on the seed, so benchmarks run it once."""
+
     def __init__(
         self,
         *,
