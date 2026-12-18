@@ -82,3 +82,14 @@ def test_generate_rejects_count_with_single_file(
 ) -> None:
     assert main(["generate", "--count", "2", "-o", str(tmp_path / "x.json")]) == 2
     assert "--out-dir" in capsys.readouterr().err
+
+
+def test_bench_run_compares_solvers_with_the_first(capsys: pytest.CaptureFixture[str]) -> None:
+    path = str(LILIM / "lr101.txt")
+    assert main(["bench", "run", path, "--solver", "greedy", "--solver", "ls"]) == 0
+    out = capsys.readouterr().out
+    assert "| Distance vs greedy |" in out
+    greedy_row = next(line for line in out.splitlines() if line.startswith("| greedy | 1 |"))
+    ls_row = next(line for line in out.splitlines() if line.startswith("| ls | 1 |"))
+    assert greedy_row.split("|")[9].strip() == "0.0%"
+    assert ls_row.split("|")[9].strip().startswith("-")  # local search shortens lr101

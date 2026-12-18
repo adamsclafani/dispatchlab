@@ -12,7 +12,7 @@ and it ships with a simulator that replays a full day of dynamically arriving or
 delays and re-optimization.
 
 > Status: early development. The core models, feasibility checker, travel matrices,
-> greedy solver, CLI and benchmark tooling work today. See the [roadmap](#roadmap) for
+> greedy and local search solvers, CLI and benchmark tooling work today. See the [roadmap](#roadmap) for
 > what is coming.
 
 ## What it handles
@@ -32,7 +32,7 @@ A solution is feasible only if it respects all of the following:
 | Core models | `Order`, `Driver`, `Vehicle`, `Stop`, `Route`, `Solution`, `Problem` as validated, immutable pydantic models | M0 |
 | Feasibility checker | Validates a solution and explains every violation in plain language | M1 |
 | Distance/time matrix | Haversine and planar Euclidean providers, on-disk caching; OSRM road-network provider planned (#9) | M1, M2 |
-| Solvers | Greedy insertion baseline, local search (2-opt, relocate, swap, cross-exchange), ALNS as the main solver, Google OR-Tools adapter as a reference | M1, M3, M4 |
+| Solvers | Greedy insertion baseline, local search (pair relocate, pair swap, 2-opt, cross-exchange, stop relocate), ALNS as the main solver, Google OR-Tools adapter as a reference | M1, M3, M4 |
 | Benchmarks | Li & Lim PDPTW loader and downloads, a synthetic city generator, solver comparison reports | M2 |
 | Simulator | Event-driven replay of a day with dynamic arrivals, delays and re-optimization | M5 |
 | Interfaces | `dispatchlab solve orders.json` CLI and a FastAPI REST API | M1, M6 |
@@ -74,6 +74,9 @@ It exits with status 1 when the solution is infeasible.
 Travel times default to straight-line distance times a detour factor of 1.3 at
 25 km/h; see `dispatchlab solve --help` for the options.
 
+`--solver` picks the solver: `greedy` (cheapest insertion), `ls` (greedy followed by
+first-improvement local search) or `ls-best` (best-improvement local search).
+
 ## Benchmarks
 
 dispatchlab reads the Li & Lim PDPTW benchmark and generates realistic synthetic city
@@ -86,8 +89,12 @@ uv run dispatchlab bench run benchmarks/instances/li-lim-100 --out benchmarks/re
 uv run dispatchlab generate --orders 60 --drivers 10 --seed 1 -o city.json
 ```
 
-Current results are in [benchmarks/](benchmarks/README.md). The greedy baseline is
-feasible on every instance but uses 592 vehicles where the best known solutions use 402.
+Current results are in [benchmarks/](benchmarks/README.md). On the Li & Lim 100-task
+set, local search shortens greedy's routes by 31.8% on average, bringing the mean gap to
+the best known distances from +71.7% to +12.8%, and needs 488 vehicles where greedy uses
+592 and the best known solutions 402. All 56 instances take 11.5 s in total. How the
+moves are checked quickly and tested is described in
+[docs/local-search.md](docs/local-search.md).
 
 ## The problem format
 
@@ -128,11 +135,11 @@ From Python:
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
 from dispatchlab.models import Problem
-from dispatchlab.solvers import GreedyInsertion
+from dispatchlab.solvers import LocalSearch
 
 problem = Problem.from_json_file("examples/tiny_problem.json")
 instance = Instance.build(problem)  # haversine travel matrix by default
-solution = GreedyInsertion().solve(instance)
+solution = LocalSearch(mode="first", time_limit=10).solve(instance)
 report = check_solution(instance, solution)
 print(report.is_feasible, report.cost)
 ```
@@ -183,8 +190,8 @@ Each milestone is tracked as a GitHub issue.
 | --- | --- | --- | --- |
 | M0 | Week 1 | Project setup, CI, linting, type checking, core models | Done |
 | M1 | Weeks 2-3 | Feasibility checker, haversine matrix, greedy insertion solver, CLI | Done |
-| M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | In progress |
-| M3 | Weeks 5-6 | Local search operators with property-based tests | Planned |
+| M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | Done |
+| M3 | Weeks 5-6 | Local search operators with property-based tests | Done |
 | M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Planned |
 | M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Planned |
 | M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Planned |

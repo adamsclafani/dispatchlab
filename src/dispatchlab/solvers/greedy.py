@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from dispatchlab.feasibility import RouteEvaluator
+from dispatchlab.feasibility import IncrementalEvaluator
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
 from dispatchlab.solvers.base import build_solution
@@ -44,9 +44,9 @@ class GreedyInsertion:
     no feasible insertion are left unassigned.
 
     The result is deterministic: ``seed`` is accepted for interface compatibility and
-    ignored, as is ``time_limit``. Each order costs O(D * L^2) candidates and each
-    feasibility check is O(L), which is fine for hundreds of orders; incremental checks
-    arrive with local search (M3).
+    ignored, as is ``time_limit``. Each order costs O(D * L^2) candidates. Feasibility is
+    checked incrementally against each route's cached schedule, so a candidate costs
+    O(j - i) for the stops between its pickup and delivery instead of a full simulation.
     """
 
     name = "greedy"
@@ -55,8 +55,8 @@ class GreedyInsertion:
         self, instance: Instance, *, seed: int = 0, time_limit: float | None = None
     ) -> Solution:
         idx = instance.nodes
-        evaluator = RouteEvaluator(instance)
-        routes: list[list[int]] = [[] for _ in range(idx.n_drivers)]
+        evaluator = IncrementalEvaluator(instance)
+        states = [evaluator.route(r, []) for r in range(idx.n_drivers)]
         unassigned: list[int] = []
 
         def priority(o: int) -> tuple[float, float, str]:
@@ -67,18 +67,17 @@ class GreedyInsertion:
             candidates: list[Candidate] = [
                 (delta, r, i, j)
                 for r in range(idx.n_drivers)
-                for delta, i, j in insertion_candidates(
-                    evaluator.dist, [idx.start(r), *routes[r], idx.end(r)], p, d
-                )
+                for delta, i, j in insertion_candidates(evaluator.dist, states[r].path, p, d)
             ]
             candidates.sort()
             for _, r, i, j in candidates:
-                route = routes[r]
-                trial = [*route[:i], p, *route[i:j], d, *route[j:]]
-                if evaluator.is_feasible(r, trial):
-                    routes[r] = trial
+                state = states[r]
+                # Path positions: the pickup follows path[i], the delivery follows path[j].
+                if state.splice_feasible(i, [p, *state.path[i + 1 : j + 1], d], j + 1):
+                    route = state.route
+                    states[r] = evaluator.route(r, [*route[:i], p, *route[i:j], d, *route[j:]])
                     break
             else:
                 unassigned.append(o)
 
-        return build_solution(instance, routes, unassigned)
+        return build_solution(instance, [s.route for s in states], unassigned)

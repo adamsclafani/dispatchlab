@@ -1,9 +1,7 @@
 from itertools import pairwise
-from typing import Any
 
 import pytest
 from hypothesis import HealthCheck, given, settings
-from hypothesis import strategies as st
 
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
@@ -11,6 +9,7 @@ from dispatchlab.models import Problem
 from dispatchlab.solvers import GreedyInsertion, get_solver
 from dispatchlab.solvers.greedy import insertion_candidates
 from tests.helpers import driver, line_instance, order
+from tests.strategies import random_instances
 
 
 def test_insertion_candidates_enumerates_all_positions() -> None:
@@ -76,43 +75,6 @@ def test_registry() -> None:
     assert isinstance(get_solver("greedy"), GreedyInsertion)
     with pytest.raises(ValueError, match="unknown solver 'nope'"):
         get_solver("nope")
-
-
-@st.composite
-def random_instances(draw: st.DrawFn) -> Instance:
-    """Small random line instances: mixed windows, loads, shifts and breaks."""
-    orders: list[dict[str, Any]] = []
-    for k in range(draw(st.integers(1, 7))):
-        # Windows are mostly loose enough to be served, with occasional tight ones.
-        pw_start = draw(st.integers(0, 3000))
-        pw_end = pw_start + draw(st.sampled_from([0, 300, 1500, 4000, 8000]))
-        dw_start = pw_start + draw(st.integers(0, 2000))
-        dw_end = dw_start + draw(st.sampled_from([0, 600, 2000, 5000, 9000]))
-        orders.append(
-            order(
-                f"o{k}",
-                draw(st.integers(0, 20)) / 10,
-                draw(st.integers(0, 20)) / 10,
-                pw=(pw_start, pw_end),
-                dw=(dw_start, dw_end),
-                pickup_service_time=draw(st.integers(0, 300)),
-                delivery_service_time=draw(st.integers(0, 300)),
-                load={"weight_kg": draw(st.integers(0, 80)), "volume_m3": draw(st.integers(0, 6))},
-                release_time=draw(st.integers(0, pw_end)),
-            )
-        )
-    drivers: list[dict[str, Any]] = []
-    for k in range(draw(st.integers(1, 3))):
-        start = draw(st.integers(0, 1000))
-        end = start + draw(st.integers(2000, 15000))
-        breaks = []
-        if draw(st.booleans()):
-            a = draw(st.integers(start, end))
-            breaks.append((a, draw(st.integers(a, end)), draw(st.integers(1, 600))))
-        drivers.append(
-            driver(f"d{k}", depot=draw(st.integers(0, 20)) / 10, shift=(start, end), breaks=breaks)
-        )
-    return line_instance(orders, drivers)
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])

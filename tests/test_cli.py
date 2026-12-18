@@ -99,3 +99,15 @@ def test_unknown_solver_is_a_usage_error(tiny_problem_path: Path) -> None:
     with pytest.raises(SystemExit) as excinfo:
         main(["solve", str(tiny_problem_path), "--solver", "magic"])
     assert excinfo.value.code == EXIT_USAGE
+
+
+@pytest.mark.parametrize("solver", ["ls", "ls-best"])
+def test_solve_with_local_search(
+    solver: str, tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "solution.json"
+    args = ["solve", str(tiny_problem_path), "--solver", solver, "--time-limit", "5"]
+    assert main([*args, "-o", str(out)]) == EXIT_OK
+    summary = capsys.readouterr().out
+    assert f"Solver: {solver}" in summary
+    assert "Feasible: yes" in summary
