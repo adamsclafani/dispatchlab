@@ -11,8 +11,9 @@ visits their stops. It solves the Pickup and Delivery Problem with Time Windows 
 and it ships with a simulator that replays a full day of dynamically arriving orders,
 delays and re-optimization.
 
-> Status: early development. Milestone M0 (project setup and core models) is in
-> progress. See the [roadmap](#roadmap) for what exists and what is coming.
+> Status: early development. The core models, feasibility checker, haversine travel
+> matrix, greedy solver and CLI work today. See the [roadmap](#roadmap) for what is
+> coming.
 
 ## What it handles
 
@@ -37,7 +38,43 @@ A solution is feasible only if it respects all of the following:
 | Interfaces | `dispatchlab solve orders.json` CLI and a FastAPI REST API | M1, M6 |
 | Visualization | Route maps rendered to HTML with folium | M6 |
 
-## Quick look at the model
+## Quick start
+
+```bash
+git clone https://github.com/adamsclafani/dispatchlab.git
+cd dispatchlab
+uv sync
+
+uv run dispatchlab solve examples/tiny_problem.json -o solution.json
+uv run dispatchlab check examples/tiny_problem.json solution.json
+```
+
+`solve` prints a per-driver timeline:
+
+```
+Problem: tiny (3 orders, 2 drivers)
+Solver: greedy
+Assigned 3 of 3 orders using 1 vehicle, 9.4 km, 2.1 h on the road
+
+d1 (van-1): 6 stops, 9.4 km, 00:00-02:07
+    #  arrive  start   stop                  window         load
+    1  00:01   00:01   o1 pickup             00:00-01:00    12.5 kg
+    2  00:06   00:15   o2 pickup             00:15-01:30    15.5 kg
+    3  00:20   01:00   o2 delivery           01:00-03:00    12.5 kg
+    ...
+Unassigned: none
+Feasible: yes
+```
+
+`check` validates any solution, including ones produced by other tools, and explains
+each problem it finds, for example
+`[time_window] d2: starts o3 delivery at 02:42, 12.0 min after the window closes at 02:30`.
+It exits with status 1 when the solution is infeasible.
+
+Travel times default to straight-line distance times a detour factor of 1.3 at
+25 km/h; see `dispatchlab solve --help` for the options.
+
+## The problem format
 
 Problems are plain JSON validated by pydantic. A minimal instance with one order, one
 vehicle and one driver:
@@ -70,11 +107,19 @@ vehicle and one driver:
 }
 ```
 
-```python
-from dispatchlab.models import Problem
+From Python:
 
-problem = Problem.from_json_file("example.json")
-print(problem.vehicle_of("d1").capacity)
+```python
+from dispatchlab.feasibility import check_solution
+from dispatchlab.instance import Instance
+from dispatchlab.models import Problem
+from dispatchlab.solvers import GreedyInsertion
+
+problem = Problem.from_json_file("examples/tiny_problem.json")
+instance = Instance.build(problem)  # haversine travel matrix by default
+solution = GreedyInsertion().solve(instance)
+report = check_solution(instance, solution)
+print(report.is_feasible, report.cost)
 ```
 
 Times are seconds from the start of the planning horizon. Units and modeling rules are
@@ -85,10 +130,7 @@ documented in [docs/conventions.md](docs/conventions.md).
 dispatchlab uses [uv](https://docs.astral.sh/uv/) and requires Python 3.12 or newer.
 
 ```bash
-git clone https://github.com/adamsclafani/dispatchlab.git
-cd dispatchlab
 uv sync                      # create .venv and install dependencies
-
 uv run pytest                # tests, including hypothesis property tests
 uv run ruff check .          # lint
 uv run ruff format .         # format
@@ -109,7 +151,9 @@ src/dispatchlab/
   sim/           event-driven dynamic simulator
   bench/         instance loaders, generators, reports
   api/           FastAPI service
+  instance.py    integer node indexing used by solvers
   cli.py         command-line entry point
+examples/        sample problems
 tests/           pytest and hypothesis tests
 benchmarks/      benchmark configurations and results
 docs/            design notes and conventions
@@ -121,8 +165,8 @@ Each milestone is tracked as a GitHub issue.
 
 | Milestone | Timeline | Scope | Status |
 | --- | --- | --- | --- |
-| M0 | Week 1 | Project setup, CI, linting, type checking, core models | In progress |
-| M1 | Weeks 2-3 | Feasibility checker, haversine matrix, greedy insertion solver, CLI | Planned |
+| M0 | Week 1 | Project setup, CI, linting, type checking, core models | Done |
+| M1 | Weeks 2-3 | Feasibility checker, haversine matrix, greedy insertion solver, CLI | In progress |
 | M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | Planned |
 | M3 | Weeks 5-6 | Local search operators with property-based tests | Planned |
 | M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Planned |
