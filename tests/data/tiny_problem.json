@@ -1,0 +1,54 @@
+{
+  "name": "tiny",
+  "orders": [
+    {
+      "id": "o1",
+      "pickup": {"lat": 52.3702, "lon": 4.8952},
+      "delivery": {"lat": 52.3584, "lon": 4.8810},
+      "pickup_window": {"start": 0, "end": 3600},
+      "delivery_window": {"start": 1800, "end": 7200},
+      "pickup_service_time": 120,
+      "delivery_service_time": 180,
+      "load": {"weight_kg": 12.5, "volume_m3": 0.08}
+    },
+    {
+      "id": "o2",
+      "pickup": {"lat": 52.3791, "lon": 4.9003},
+      "delivery": {"lat": 52.3676, "lon": 4.9041},
+      "pickup_window": {"start": 900, "end": 5400},
+      "delivery_window": {"start": 3600, "end": 10800},
+      "pickup_service_time": 60,
+      "delivery_service_time": 120,
+      "load": {"weight_kg": 3.0, "volume_m3": 0.02}
+    },
+    {
+      "id": "o3",
+      "pickup": {"lat": 52.3600, "lon": 4.8852},
+      "delivery": {"lat": 52.3731, "lon": 4.8922},
+      "pickup_window": {"start": 7200, "end": 10800},
+      "delivery_window": {"start": 7200, "end": 14400},
+      "load": {"weight_kg": 25.0, "volume_m3": 0.15},
+      "release_time": 5400
+    }
+  ],
+  "vehicles": [
+    {"id": "van-1", "capacity": {"weight_kg": 600, "volume_m3": 4.0}},
+    {"id": "bike-1", "capacity": {"weight_kg": 40, "volume_m3": 0.25}}
+  ],
+  "drivers": [
+    {
+      "id": "d1",
+      "vehicle_id": "van-1",
+      "start_location": {"lat": 52.3667, "lon": 4.8945},
+      "shift": {"start": 0, "end": 28800},
+      "breaks": [{"window": {"start": 12600, "end": 16200}, "duration": 1800}]
+    },
+    {
+      "id": "d2",
+      "vehicle_id": "bike-1",
+      "start_location": {"lat": 52.3667, "lon": 4.8945},
+      "end_location": {"lat": 52.3780, "lon": 4.9000},
+      "shift": {"start": 3600, "end": 18000}
+    }
+  ]
+}
