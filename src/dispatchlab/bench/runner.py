@@ -121,9 +121,8 @@ def _csv_value(value: object) -> object:
 
 def render_markdown(results: Sequence[RunResult], *, title: str, notes: Sequence[str] = ()) -> str:
     lines = [f"# {title}", ""]
-    lines += [f"{note}" for note in notes]
-    if notes:
-        lines.append("")
+    for note in notes:
+        lines += [note, ""]
     lines += ["## Summary", ""]
     lines += [
         "| Solver | Instances | Feasible | Unassigned | Vehicles | BKS vehicles "
@@ -165,4 +164,8 @@ def _or_dash(value: object) -> str:
 
 
 def _pct(value: float | None) -> str:
-    return "-" if value is None else f"{value:+.1f}%"
+    if value is None:
+        return "-"
+    if abs(value) < 0.05:  # avoid "-0.0%" from rounding in published distances
+        return "0.0%"
+    return f"{value:+.1f}%"

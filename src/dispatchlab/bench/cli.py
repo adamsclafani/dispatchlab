@@ -111,6 +111,8 @@ def _run(args: argparse.Namespace) -> int:
         "Vehicles and distance are compared with the best known solution (BKS) where one "
         "is known. Li & Lim ranks solutions by vehicles first, then distance, so a distance "
         "gap is only a like-for-like comparison when the vehicle counts match.",
+        "Distances are in instance units: Euclidean units for Li & Lim, meters for "
+        "dispatchlab problems. Runtimes are wall-clock seconds for the solve alone.",
     ]
     markdown = render_markdown(results, title=f"Benchmark: {name}", notes=notes)
     if args.out is not None:
