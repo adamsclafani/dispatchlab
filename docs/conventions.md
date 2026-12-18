@@ -79,8 +79,8 @@ numbering.
 
 `Cost` reports total distance and total route duration (from shift start to return,
 including waiting and breaks) over the drivers that have at least one stop, the number
-of vehicles used, and the number of unassigned orders. Solvers in M1 minimize added
-distance; richer objectives come with ALNS in M4.
+of vehicles used, and the number of unassigned orders. Greedy insertion (M1) and local
+search (M3) minimize total distance; richer objectives come with ALNS in M4.
 
 ## Models versus solver state
 
