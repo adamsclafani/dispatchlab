@@ -12,12 +12,12 @@ import numpy as np
 
 from dispatchlab.instance import Instance
 from dispatchlab.matrix import TravelMatrix
-from dispatchlab.models import Location, Problem
+from dispatchlab.models import AnyLocation, Problem
 
 
 class LineProvider:
-    def build(self, locations: Sequence[Location]) -> TravelMatrix:
-        x = np.array([loc.lon for loc in locations]) * 1000
+    def build(self, locations: Sequence[AnyLocation]) -> TravelMatrix:
+        x = np.array([loc.coords()[1] for loc in locations]) * 1000
         d = np.abs(x[:, None] - x[None, :])
         return TravelMatrix(distance=d, duration=d.copy())
 

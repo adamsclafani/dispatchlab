@@ -7,7 +7,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import NDArray
 
-from dispatchlab.models import Location
+from dispatchlab.models import AnyLocation
 
 FloatMatrix = NDArray[np.float64]
 
@@ -43,7 +43,7 @@ class TravelMatrix:
 class MatrixProvider(Protocol):
     """Builds a :class:`TravelMatrix` for an ordered list of locations."""
 
-    def build(self, locations: Sequence[Location]) -> TravelMatrix: ...
+    def build(self, locations: Sequence[AnyLocation]) -> TravelMatrix: ...
 
     def cache_key(self) -> str:
         """A string that changes whenever the provider would produce different numbers."""

@@ -11,9 +11,9 @@ visits their stops. It solves the Pickup and Delivery Problem with Time Windows 
 and it ships with a simulator that replays a full day of dynamically arriving orders,
 delays and re-optimization.
 
-> Status: early development. The core models, feasibility checker, haversine travel
-> matrix, greedy solver and CLI work today. See the [roadmap](#roadmap) for what is
-> coming.
+> Status: early development. The core models, feasibility checker, travel matrices,
+> greedy solver, CLI and benchmark tooling work today. See the [roadmap](#roadmap) for
+> what is coming.
 
 ## What it handles
 
@@ -31,9 +31,9 @@ A solution is feasible only if it respects all of the following:
 | --- | --- | --- |
 | Core models | `Order`, `Driver`, `Vehicle`, `Stop`, `Route`, `Solution`, `Problem` as validated, immutable pydantic models | M0 |
 | Feasibility checker | Validates a solution and explains every violation in plain language | M1 |
-| Distance/time matrix | Haversine baseline, optional OSRM road-network provider, on-disk caching | M1 |
+| Distance/time matrix | Haversine and planar Euclidean providers, on-disk caching; OSRM road-network provider planned (#9) | M1, M2 |
 | Solvers | Greedy insertion baseline, local search (2-opt, relocate, swap, cross-exchange), ALNS as the main solver, Google OR-Tools adapter as a reference | M1, M3, M4 |
-| Benchmarks | Li & Lim PDPTW instances, a synthetic city-order generator, solver comparison reports | M2 |
+| Benchmarks | Li & Lim PDPTW loader and downloads, a synthetic city generator, solver comparison reports | M2 |
 | Simulator | Event-driven replay of a day with dynamic arrivals, delays and re-optimization | M5 |
 | Interfaces | `dispatchlab solve orders.json` CLI and a FastAPI REST API | M1, M6 |
 | Visualization | Route maps rendered to HTML with folium | M6 |
@@ -73,6 +73,21 @@ It exits with status 1 when the solution is infeasible.
 
 Travel times default to straight-line distance times a detour factor of 1.3 at
 25 km/h; see `dispatchlab solve --help` for the options.
+
+## Benchmarks
+
+dispatchlab reads the Li & Lim PDPTW benchmark and generates realistic synthetic city
+instances. All 56 published best known solutions for the 100-task set pass the
+feasibility checker with exactly their published scores.
+
+```bash
+uv run dispatchlab bench download li-lim-100
+uv run dispatchlab bench run benchmarks/instances/li-lim-100 --out benchmarks/results
+uv run dispatchlab generate --orders 60 --drivers 10 --seed 1 -o city.json
+```
+
+Current results are in [benchmarks/](benchmarks/README.md). The greedy baseline is
+feasible on every instance but uses 592 vehicles where the best known solutions use 402.
 
 ## The problem format
 
@@ -122,7 +137,8 @@ report = check_solution(instance, solution)
 print(report.is_feasible, report.cost)
 ```
 
-Times are seconds from the start of the planning horizon. Units and modeling rules are
+Times are seconds from the start of the planning horizon. Locations can also be planar
+`{"x": ..., "y": ...}` points, as in academic benchmarks. Units and modeling rules are
 documented in [docs/conventions.md](docs/conventions.md).
 
 ## Development
@@ -166,8 +182,8 @@ Each milestone is tracked as a GitHub issue.
 | Milestone | Timeline | Scope | Status |
 | --- | --- | --- | --- |
 | M0 | Week 1 | Project setup, CI, linting, type checking, core models | Done |
-| M1 | Weeks 2-3 | Feasibility checker, haversine matrix, greedy insertion solver, CLI | In progress |
-| M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | Planned |
+| M1 | Weeks 2-3 | Feasibility checker, haversine matrix, greedy insertion solver, CLI | Done |
+| M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | In progress |
 | M3 | Weeks 5-6 | Local search operators with property-based tests | Planned |
 | M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Planned |
 | M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Planned |

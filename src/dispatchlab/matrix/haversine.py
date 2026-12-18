@@ -6,7 +6,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from dispatchlab.matrix.base import FloatMatrix, TravelMatrix
-from dispatchlab.models import Location
+from dispatchlab.models import AnyLocation, Location
 
 EARTH_RADIUS_M = 6_371_008.8
 """Mean earth radius (IUGG), in meters."""
@@ -43,10 +43,17 @@ class HaversineProvider:
         if not self.detour_factor >= 1:
             raise ValueError("detour_factor must be at least 1")
 
-    def build(self, locations: Sequence[Location]) -> TravelMatrix:
-        distance = haversine_distances(locations) * self.detour_factor
+    def build(self, locations: Sequence[AnyLocation]) -> TravelMatrix:
+        distance = haversine_distances(_geographic(locations)) * self.detour_factor
         duration = distance / (self.speed_kmh / 3.6)
         return TravelMatrix(distance=distance, duration=duration)
 
     def cache_key(self) -> str:
         return f"haversine/v1/speed={self.speed_kmh!r}/detour={self.detour_factor!r}"
+
+
+def _geographic(locations: Sequence[AnyLocation]) -> list[Location]:
+    out = [loc for loc in locations if isinstance(loc, Location)]
+    if len(out) != len(locations):
+        raise ValueError("haversine distances need lat/lon locations; use EuclideanProvider")
+    return out

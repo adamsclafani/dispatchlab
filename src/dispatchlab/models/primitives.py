@@ -3,7 +3,8 @@
 Conventions (see docs/conventions.md):
 
 * Time is measured in seconds from the start of the planning horizon (t = 0).
-* Distances are in meters, weights in kilograms, volumes in cubic meters.
+* Distances are in meters, weights in kilograms, volumes in cubic meters. Planar
+  problems (x/y coordinates) use whatever unit their coordinates are in.
 * All models are immutable; solvers keep their own mutable working state.
 """
 
@@ -29,6 +30,28 @@ class Location(DomainModel):
 
     lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
     lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+
+    def coords(self) -> tuple[float, float]:
+        return (self.lat, self.lon)
+
+
+class PlanarLocation(DomainModel):
+    """A point on a flat plane, in arbitrary units.
+
+    Academic benchmarks such as Li & Lim use planar coordinates with Euclidean
+    distances. A problem uses either :class:`Location` or :class:`PlanarLocation`
+    throughout, never a mix.
+    """
+
+    x: Annotated[float, Field(allow_inf_nan=False)]
+    y: Annotated[float, Field(allow_inf_nan=False)]
+
+    def coords(self) -> tuple[float, float]:
+        return (self.x, self.y)
+
+
+AnyLocation = Location | PlanarLocation
+"""Either kind of location. In JSON, ``{"lat", "lon"}`` or ``{"x", "y"}``."""
 
 
 class TimeWindow(DomainModel):

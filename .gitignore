@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# dispatchlab: downloaded benchmark instances
+benchmarks/instances/

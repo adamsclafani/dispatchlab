@@ -13,9 +13,25 @@ what a number means.
 | Weight | kilograms | `Load.weight_kg` |
 | Volume | cubic meters | `Load.volume_m3` |
 | Coordinates | WGS84 decimal degrees | `Location(lat, lon)` |
+| Planar coordinates | instance-defined | `PlanarLocation(x, y)`, for benchmarks |
 
 Times are floats. Benchmark instances such as Li & Lim use Euclidean travel times, and
 rounding them would make results incomparable with published best-known solutions.
+
+## Two kinds of coordinates
+
+Real-world problems use `Location(lat, lon)`. Academic benchmarks such as Li & Lim
+place stops on a plane with x/y coordinates and Euclidean distances, so a problem may
+use `PlanarLocation(x, y)` instead. In JSON the keys decide the kind: `{"lat", "lon"}`
+or `{"x", "y"}`.
+
+A problem must use one kind throughout. `Instance.build` picks the matching matrix
+provider: haversine for lat/lon, Euclidean with travel time equal to distance for x/y.
+Distances and times in planar problems are in the instance's own units.
+
+This was chosen over a problem-level coordinate flag because the location type alone
+says how to read the numbers, and latitude range checks stay strict for real-world
+data.
 
 ## Time windows
 
