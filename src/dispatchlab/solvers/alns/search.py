@@ -114,7 +114,7 @@ class ALNS:
         scores: tuple[float, float, float] = (33.0, 9.0, 13.0),
         start_worse: float = 0.05,
         end_ratio: float = 0.01,
-        cooling_iterations: int = 5000,
+        cooling_iterations: int = 2000,
         removal: tuple[int, float, int] = (4, 0.4, 100),
         noise: float = 0.025,
         local_search: bool = True,
