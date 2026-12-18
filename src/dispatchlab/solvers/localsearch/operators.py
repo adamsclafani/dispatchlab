@@ -7,8 +7,9 @@ the start depot at 0 and the end depot at the end.
 """
 
 from collections.abc import Iterator
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
+from dispatchlab.feasibility import RouteState
 from dispatchlab.solvers.localsearch.state import Bound, Move, SearchState, order_positions
 
 
@@ -29,31 +30,94 @@ def _inserted(route: list[int], p: int, d: int, i: int, j: int) -> tuple[int, ..
     return (*route[:i], p, *route[i:j], d, *route[j:])
 
 
+class _Removal(NamedTuple):
+    route: int
+    pickup: int
+    delivery: int
+    delta: float
+    rest: RouteState
+    """The route without the order."""
+
+
+def _removals(state: SearchState, r: int) -> list[_Removal]:
+    """Every order of route ``r`` whose removal leaves the route feasible."""
+    route = state.routes[r]
+    path = route.path
+    found = []
+    for a, b in order_positions(route):
+        if route.splice_feasible(a - 1, path[a + 1 : b], b + 1):
+            delta = route.splice_delta(a - 1, path[a + 1 : b], b + 1)
+            rest = state.evaluator.route(r, _without(path, a, b))
+            found.append(_Removal(r, path[a], path[b], delta, rest))
+    return found
+
+
 class PairRelocate:
-    """Move an order's pickup and delivery to the best positions in any route.
+    """Move an order's pickup and delivery to new positions in any route.
 
     For each order and each route, every feasible insertion of the pair is a move,
-    including other positions in its own route.
+    including other positions in its own route. The order's route must stay feasible
+    without it, which always holds when travel times obey the triangle inequality and
+    there are no breaks.
     """
 
     name = "relocate"
 
     def moves(self, state: SearchState, bound: Bound) -> Iterator[Move]:
         routes = state.routes
-        for r, source in enumerate(routes):
-            for a, b in order_positions(source):
-                path = source.path
-                p, d = path[a], path[b]
-                if not source.splice_feasible(a - 1, path[a + 1 : b], b + 1):
-                    continue
-                removal = source.splice_delta(a - 1, path[a + 1 : b], b + 1)
-                rest = _without(path, a, b)
+        for r in range(len(routes)):
+            for x in _removals(state, r):
+                p, d = x.pickup, x.delivery
                 for s, other in enumerate(routes):
-                    target = state.evaluator.route(r, rest) if s == r else other
-                    for delta, i, j in target.pair_insertions(p, d, bound.value - removal):
+                    target = x.rest if s == r else other
+                    if x.delta + target.pair_insertion_lower_bound(p, d) >= bound.value:
+                        continue
+                    for delta, i, j in target.pair_insertions(p, d, bound.value - x.delta):
                         new = _inserted(target.route, p, d, i, j)
-                        if s == r:
-                            if new != path[1:-1]:
-                                yield Move(self.name, removal + delta, ((r, new),))
-                        else:
-                            yield Move(self.name, removal + delta, ((r, tuple(rest)), (s, new)))
+                        if s != r:
+                            yield Move(
+                                self.name, x.delta + delta, ((r, x.rest.path[1:-1]), (s, new))
+                            )
+                        elif new != routes[r].path[1:-1]:
+                            yield Move(self.name, x.delta + delta, ((r, new),))
+
+
+class PairSwap:
+    """Exchange two orders between two routes, each inserted at its best position.
+
+    One move per pair of orders on different routes: the cheapest feasible insertion
+    of each order into the other route after the other order has left it. Both routes
+    must stay feasible when their order is removed. A distance-only lower bound skips
+    most pairs before any schedule is checked.
+    """
+
+    name = "swap"
+
+    def moves(self, state: SearchState, bound: Bound) -> Iterator[Move]:
+        removals = [_removals(state, r) for r in range(len(state.routes))]
+        for r, here in enumerate(removals):
+            for there in removals[r + 1 :]:
+                for x in here:
+                    for y in there:
+                        removed = x.delta + y.delta
+                        lb_x = y.rest.pair_insertion_lower_bound(x.pickup, x.delivery)
+                        lb_y = x.rest.pair_insertion_lower_bound(y.pickup, y.delivery)
+                        if removed + lb_x + lb_y >= bound.value:
+                            continue
+                        into_y = y.rest.best_pair_insertion(
+                            x.pickup, x.delivery, bound.value - removed - lb_y
+                        )
+                        if into_y is None:
+                            continue
+                        into_x = x.rest.best_pair_insertion(
+                            y.pickup, y.delivery, bound.value - removed - into_y[0]
+                        )
+                        if into_x is None:
+                            continue
+                        new_x = _inserted(x.rest.route, y.pickup, y.delivery, *into_x[1:])
+                        new_y = _inserted(y.rest.route, x.pickup, x.delivery, *into_y[1:])
+                        yield Move(
+                            self.name,
+                            removed + into_x[0] + into_y[0],
+                            ((x.route, new_x), (y.route, new_y)),
+                        )

@@ -13,14 +13,22 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
 
 from dispatchlab.feasibility import RouteEvaluator, check_solution
 from dispatchlab.instance import Instance
 from dispatchlab.solvers import GreedyInsertion
-from dispatchlab.solvers.localsearch import Bound, Move, Operator, PairRelocate, SearchState
+from dispatchlab.solvers.localsearch import (
+    Bound,
+    Move,
+    Operator,
+    PairRelocate,
+    PairSwap,
+    SearchState,
+)
 from dispatchlab.solvers.localsearch.state import order_positions
 from tests.helpers import driver, line_instance, order
-from tests.strategies import random_instances
+from tests.strategies import random_instances, random_routes
 
 PROPERTY = settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 
@@ -28,11 +36,24 @@ Routes = tuple[tuple[int, tuple[int, ...]], ...]
 Neighbors = Callable[[SearchState], Iterator[Routes]]
 """Brute force: every candidate neighbor of an operator, feasible or not."""
 
-OPERATORS: dict[str, Operator] = {"relocate": PairRelocate()}
+OPERATORS: dict[str, Operator] = {"relocate": PairRelocate(), "swap": PairSwap()}
 
 
 def greedy_state(instance: Instance) -> SearchState:
     return SearchState.from_solution(instance, GreedyInsertion().solve(instance))
+
+
+@st.composite
+def states(draw: st.DrawFn, max_orders: int) -> SearchState:
+    """A greedy or a random feasible solution of a random instance."""
+    loose = draw(st.booleans())
+    instance = draw(
+        random_instances(max_orders=max_orders, min_drivers=2, max_drivers=3, loose=loose)
+    )
+    if draw(st.booleans()):
+        return greedy_state(instance)
+    rnd = draw(st.randoms(use_true_random=False))
+    return SearchState(instance, random_routes(instance, rnd))
 
 
 def stops(state: SearchState) -> list[list[int]]:
@@ -42,22 +63,33 @@ def stops(state: SearchState) -> list[list[int]]:
 # --- brute-force neighborhoods ------------------------------------------------------
 
 
-def relocate_neighbors(state: SearchState) -> Iterator[Routes]:
-    current = stops(state)
+def removable(state: SearchState) -> Iterator[tuple[int, int, int, list[int]]]:
+    """(route, pickup, delivery, rest) for each order whose route stays feasible without it."""
+    full = RouteEvaluator(state.instance)
     for r, route in enumerate(state.routes):
         for a, b in order_positions(route):
             p, d = route.path[a], route.path[b]
-            rest = [n for n in current[r] if n not in (p, d)]
-            for s in range(len(current)):
-                target = rest if s == r else current[s]
-                for i in range(len(target) + 1):
-                    for j in range(i, len(target) + 1):
-                        new = (*target[:i], p, *target[i:j], d, *target[j:])
-                        if s == r:
-                            if list(new) != current[r]:
-                                yield ((r, new),)
-                        else:
-                            yield ((r, tuple(rest)), (s, new))
+            rest = [n for n in route.route if n not in (p, d)]
+            if not rest or full.is_feasible(r, rest):
+                yield r, p, d, rest
+
+
+def insertions(route: list[int], p: int, d: int) -> Iterator[tuple[int, ...]]:
+    for i in range(len(route) + 1):
+        for j in range(i, len(route) + 1):
+            yield (*route[:i], p, *route[i:j], d, *route[j:])
+
+
+def relocate_neighbors(state: SearchState) -> Iterator[Routes]:
+    current = stops(state)
+    for r, p, d, rest in removable(state):
+        for s in range(len(current)):
+            target = rest if s == r else current[s]
+            for new in insertions(target, p, d):
+                if s != r:
+                    yield ((r, tuple(rest)), (s, new))
+                elif list(new) != current[r]:
+                    yield ((r, new),)
 
 
 BRUTE_FORCE: dict[str, Neighbors] = {"relocate": relocate_neighbors}
@@ -68,9 +100,9 @@ BRUTE_FORCE: dict[str, Neighbors] = {"relocate": relocate_neighbors}
 
 @pytest.mark.parametrize("name", list(OPERATORS))
 @PROPERTY
-@given(instance=random_instances(max_orders=8, max_drivers=3))
-def test_every_move_is_feasible_and_its_delta_is_exact(name: str, instance: Instance) -> None:
-    state = greedy_state(instance)
+@given(state=states(max_orders=8))
+def test_every_move_is_feasible_and_its_delta_is_exact(name: str, state: SearchState) -> None:
+    instance = state.instance
     before = state.to_solution()
     base = check_solution(instance, before).cost.distance
     for k, move in enumerate(OPERATORS[name].moves(state, Bound(float("inf")))):
@@ -78,7 +110,7 @@ def test_every_move_is_feasible_and_its_delta_is_exact(name: str, instance: Inst
             break
         assert move.operator == name
         assert len({r for r, _ in move.routes}) == len(move.routes)
-        trial = greedy_state(instance)
+        trial = SearchState(instance, stops(state))
         trial.apply(move)
         after = trial.to_solution()
         report = check_solution(instance, after)
@@ -90,12 +122,11 @@ def test_every_move_is_feasible_and_its_delta_is_exact(name: str, instance: Inst
         assert trial.distance == pytest.approx(report.cost.distance, abs=1e-6)
 
 
-@pytest.mark.parametrize("name", list(OPERATORS))
+@pytest.mark.parametrize("name", list(BRUTE_FORCE))
 @PROPERTY
-@given(instance=random_instances(max_orders=6, max_drivers=3))
-def test_moves_are_exactly_the_feasible_neighbors(name: str, instance: Instance) -> None:
-    state = greedy_state(instance)
-    full = RouteEvaluator(instance)
+@given(state=states(max_orders=6))
+def test_moves_are_exactly_the_feasible_neighbors(name: str, state: SearchState) -> None:
+    full = RouteEvaluator(state.instance)
 
     def feasible(neighbor: Routes) -> bool:
         return all(not new or full.is_feasible(r, new) for r, new in neighbor)
@@ -106,11 +137,46 @@ def test_moves_are_exactly_the_feasible_neighbors(name: str, instance: Instance)
     assert found == expected
 
 
+@PROPERTY
+@given(state=states(max_orders=6))
+def test_swap_finds_the_best_exchange_of_every_pair(state: SearchState) -> None:
+    full = RouteEvaluator(state.instance)
+
+    def cheapest(r: int, route: list[int], p: int, d: int) -> float | None:
+        lengths = [
+            s.distance
+            for new in insertions(route, p, d)
+            if (s := full.evaluate(r, list(new))).feasible
+        ]
+        return min(lengths, default=None)
+
+    expected: dict[tuple[int, int], float] = {}
+    candidates = list(removable(state))
+    for r, p1, d1, rest1 in candidates:
+        for s, p2, d2, rest2 in candidates:
+            if r >= s:
+                continue
+            into_r, into_s = cheapest(r, rest1, p2, d2), cheapest(s, rest2, p1, d1)
+            if into_r is not None and into_s is not None:
+                old = state.routes[r].distance + state.routes[s].distance
+                expected[p1, p2] = into_r + into_s - old
+
+    found: dict[tuple[int, int], float] = {}
+    for move in PairSwap().moves(state, Bound(float("inf"))):
+        (r, new_r), (s, new_s) = move.routes
+        (p1,) = {n for n in state.routes[r].route if n % 2 == 0} - set(new_r)
+        (p2,) = {n for n in state.routes[s].route if n % 2 == 0} - set(new_s)
+        assert (p1, p2) not in found
+        found[p1, p2] = move.delta
+    assert found.keys() == expected.keys()
+    for key, delta in found.items():
+        assert delta == pytest.approx(expected[key], abs=1e-6)
+
+
 @pytest.mark.parametrize("name", list(OPERATORS))
 @PROPERTY
-@given(instance=random_instances(max_orders=6, max_drivers=3))
-def test_bound_filters_moves(name: str, instance: Instance) -> None:
-    state = greedy_state(instance)
+@given(state=states(max_orders=6))
+def test_bound_filters_moves(name: str, state: SearchState) -> None:
     every = list(OPERATORS[name].moves(state, Bound(float("inf"))))
     improving = list(OPERATORS[name].moves(state, Bound(0.0)))
     assert improving == [m for m in every if m.delta < 0]
