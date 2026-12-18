@@ -5,7 +5,7 @@ solutions, used to test the loader and checker offline.
 
 - `lc101.txt`, `lr101.txt`, `lrc201.txt`: instance definitions from
   https://www.sintef.no/projectweb/top/pdptw/li-lim-benchmark/
-- `*.sol.txt`: detailed best known solutions from
+- `*.sol`: detailed best known solutions from
   https://www.sintef.no/projectweb/top/pdptw/100-customers/
 
 The benchmark was introduced in: H. Li and A. Lim, "A metaheuristic for the pickup

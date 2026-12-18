@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from dispatchlab.bench.bks import best_known
-from dispatchlab.bench.download import DATASETS, download, extract_instances
+from dispatchlab.bench.download import DATASETS, Dataset, download, extract_instances
 from dispatchlab.bench.lilim import load_instance, parse_instance, parse_solution
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
@@ -68,7 +68,7 @@ def test_parse_solution_rejects_too_many_routes() -> None:
 @pytest.mark.parametrize("name", ["lc101", "lr101", "lrc201"])
 def test_published_best_solution_scores_as_published(name: str) -> None:
     inst = load_instance(DATA / f"{name}.txt")
-    solution = parse_solution((DATA / f"{name}.sol.txt").read_text(), inst)
+    solution = parse_solution((DATA / f"{name}.sol").read_text(), inst)
     report = check_solution(Instance.build(inst.problem), solution)
     assert report.is_feasible, [v.message for v in report.violations]
     bks = best_known()[name]
@@ -107,10 +107,10 @@ def test_download_uses_the_pinned_checksum(tmp_path: Path, monkeypatch: pytest.M
     archive = _zip({"lc101.txt": b"x"})
     monkeypatch.setattr("dispatchlab.bench.download.fetch", lambda url: archive)
     monkeypatch.setitem(
-        DATASETS, "li-lim-100", DATASETS["li-lim-100"].__class__(
-            "li-lim-100", "https://example.invalid", hashlib.sha256(archive).hexdigest()
-        )
-    )  # fmt: skip
+        DATASETS,
+        "li-lim-100",
+        Dataset("li-lim-100", "https://example.invalid", hashlib.sha256(archive).hexdigest()),
+    )
     (path,) = download("li-lim-100", tmp_path)
     assert path == tmp_path / "li-lim-100" / "lc101.txt"
 

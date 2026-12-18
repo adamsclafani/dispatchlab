@@ -3,13 +3,14 @@
 import argparse
 import sys
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import TextIO
 
 from pydantic import ValidationError
 
 from dispatchlab import __version__
+from dispatchlab.bench.cli import add_bench_commands
 from dispatchlab.feasibility import BreakVisit, FeasibilityReport, RouteSchedule, check_solution
 from dispatchlab.feasibility.violations import clock, duration
 from dispatchlab.instance import Instance
@@ -80,6 +81,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     check.add_argument("problem", type=Path, help="problem JSON file")
     check.add_argument("solution", type=Path, help="solution JSON file")
+
+    solve.set_defaults(handler=_solve)
+    check.set_defaults(handler=_check)
+    add_bench_commands(commands)
     return parser
 
 
@@ -90,9 +95,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.print_help()
         return EXIT_OK
     try:
-        if args.command == "solve":
-            return _solve(args)
-        return _check(args)
+        handler: Callable[[argparse.Namespace], int] = args.handler
+        return handler(args)
     except (OSError, ValidationError, ValueError) as exc:
         print(f"dispatchlab: error: {exc}", file=sys.stderr)
         return EXIT_USAGE
