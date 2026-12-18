@@ -180,3 +180,20 @@ def test_join_waits_for_a_pending_break_to_settle() -> None:
     state: RouteState = IncrementalEvaluator(inst).route(0, [p1, d1, p2, d2])
     full = RouteEvaluator(inst)
     assert state.splice_feasible(1, [p2, d1], 4) == full.is_feasible(0, [p1, p2, d1, d2])
+
+
+@pytest.mark.parametrize(
+    ("delay", "feasible"), [(0.0, True), (1e-7, True), (0.5, False), (1.0, False)]
+)
+def test_join_respects_the_exact_latest_arrival(delay: float, feasible: bool) -> None:
+    # o1's delivery is due at 200 s, exactly when it is reached. Inserting o2 at the
+    # depot adds no travel, only o2's pickup service time.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2, dw=(0, 200)), order("o2", 0.0, 0.0, pickup_service_time=delay)]
+    )
+    idx = inst.nodes
+    route = [idx.pickup(0), idx.delivery(0)]
+    state = IncrementalEvaluator(inst).route(0, route)
+    p2, d2 = idx.pickup(1), idx.delivery(1)
+    assert state.splice_feasible(0, [p2, d2], 1) is feasible
+    assert RouteEvaluator(inst).is_feasible(0, [p2, d2, *route]) is feasible
