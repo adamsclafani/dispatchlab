@@ -21,7 +21,7 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uv sync --locked
+      - run: uv sync --locked --extra ortools
       - run: uv run ruff check --output-format=github .
       - run: uv run ruff format --check .
       - run: uv run mypy
@@ -42,6 +42,17 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest --cov --cov-report=term-missing
       - run: uv run dispatchlab --version
+
+  test-ortools:
+    name: Test with the OR-Tools extra
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra ortools
+      - run: uv run pytest -rs tests/test_ortools.py tests/test_ortools_optional.py
 
   build:
     name: Build distribution
