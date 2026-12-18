@@ -17,7 +17,10 @@ class Operator(Protocol):
     name: str
 
     def moves(self, state: SearchState, bound: Bound) -> Iterator[Move]:
-        """Feasible moves with ``delta < bound.value``, reading the bound as it goes."""
+        """Feasible moves with ``delta < bound.value`` at the time each is yielded.
+
+        The caller may lower ``bound.value`` between moves.
+        """
         ...
 
 
@@ -73,6 +76,8 @@ class PairRelocate:
                     if x.delta + target.pair_insertion_lower_bound(p, d) >= bound.value:
                         continue
                     for delta, i, j in target.pair_insertions(p, d, bound.value - x.delta):
+                        if x.delta + delta >= bound.value:
+                            continue  # the caller lowered the bound since this scan began
                         new = _inserted(target.route, p, d, i, j)
                         if s != r:
                             yield Move(

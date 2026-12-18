@@ -253,6 +253,16 @@ def test_bound_filters_moves(name: str, state: SearchState) -> None:
     assert improving == [m for m in every if m.delta < 0]
 
 
+@pytest.mark.parametrize("name", list(OPERATORS))
+@PROPERTY
+@given(state=states(max_orders=6))
+def test_moves_respect_a_bound_lowered_while_scanning(name: str, state: SearchState) -> None:
+    bound = Bound(float("inf"))
+    for move in OPERATORS[name].moves(state, bound):
+        assert move.delta < bound.value
+        bound.value = move.delta
+
+
 # --- examples -----------------------------------------------------------------------
 
 
