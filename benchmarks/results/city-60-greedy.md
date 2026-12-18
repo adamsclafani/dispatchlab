@@ -10,19 +10,19 @@ Distances are in instance units: Euclidean units for Li & Lim, meters for dispat
 
 | Solver | Instances | Feasible | Unassigned | Vehicles | BKS vehicles | Same vehicles as BKS | Mean distance gap | Runtime |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| greedy | 10 | 10 | 1 | 55 | - | - | - | 2.0 s |
+| greedy | 10 | 10 | 1 | 55 | - | - | - | 0.2 s |
 
 ## Per instance
 
 | Instance | Solver | Orders | Feasible | Unassigned | Vehicles (BKS) | Distance (BKS) | Distance gap | Runtime |
 | --- | --- | ---: | :---: | ---: | ---: | ---: | ---: | ---: |
-| city-60o-10d-s1 | greedy | 60 | yes | 0 | 6 (-) | 481164.53 (-) | - | 0.19 s |
-| city-60o-10d-s10 | greedy | 60 | yes | 1 | 5 (-) | 526397.76 (-) | - | 0.24 s |
-| city-60o-10d-s2 | greedy | 60 | yes | 0 | 5 (-) | 421472.76 (-) | - | 0.22 s |
-| city-60o-10d-s3 | greedy | 60 | yes | 0 | 6 (-) | 469169.25 (-) | - | 0.21 s |
-| city-60o-10d-s4 | greedy | 60 | yes | 0 | 5 (-) | 419157.26 (-) | - | 0.16 s |
-| city-60o-10d-s5 | greedy | 60 | yes | 0 | 5 (-) | 433665.94 (-) | - | 0.20 s |
-| city-60o-10d-s6 | greedy | 60 | yes | 0 | 6 (-) | 479495.45 (-) | - | 0.26 s |
-| city-60o-10d-s7 | greedy | 60 | yes | 0 | 5 (-) | 439757.01 (-) | - | 0.20 s |
-| city-60o-10d-s8 | greedy | 60 | yes | 0 | 6 (-) | 469620.55 (-) | - | 0.15 s |
-| city-60o-10d-s9 | greedy | 60 | yes | 0 | 6 (-) | 473940.76 (-) | - | 0.19 s |
+| city-60o-10d-s1 | greedy | 60 | yes | 0 | 6 (-) | 481164.53 (-) | - | 0.03 s |
+| city-60o-10d-s10 | greedy | 60 | yes | 1 | 5 (-) | 526397.76 (-) | - | 0.02 s |
+| city-60o-10d-s2 | greedy | 60 | yes | 0 | 5 (-) | 421472.76 (-) | - | 0.02 s |
+| city-60o-10d-s3 | greedy | 60 | yes | 0 | 6 (-) | 469169.25 (-) | - | 0.02 s |
+| city-60o-10d-s4 | greedy | 60 | yes | 0 | 5 (-) | 419157.26 (-) | - | 0.02 s |
+| city-60o-10d-s5 | greedy | 60 | yes | 0 | 5 (-) | 433665.94 (-) | - | 0.02 s |
+| city-60o-10d-s6 | greedy | 60 | yes | 0 | 6 (-) | 479495.45 (-) | - | 0.02 s |
+| city-60o-10d-s7 | greedy | 60 | yes | 0 | 5 (-) | 439757.01 (-) | - | 0.02 s |
+| city-60o-10d-s8 | greedy | 60 | yes | 0 | 6 (-) | 469620.55 (-) | - | 0.02 s |
+| city-60o-10d-s9 | greedy | 60 | yes | 0 | 6 (-) | 473940.76 (-) | - | 0.02 s |
