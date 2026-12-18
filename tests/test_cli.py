@@ -1,7 +1,10 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from dispatchlab import __version__
-from dispatchlab.cli import main
+from dispatchlab.cli import EXIT_INFEASIBLE, EXIT_OK, EXIT_USAGE, main
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -12,5 +15,87 @@ def test_version(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_no_arguments_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
-    assert main([]) == 0
+    assert main([]) == EXIT_OK
     assert "usage: dispatchlab" in capsys.readouterr().out
+
+
+def test_solve_then_check(
+    tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "solution.json"
+    assert main(["solve", str(tiny_problem_path), "-o", str(out)]) == EXIT_OK
+    summary = capsys.readouterr().out
+    assert "Assigned 3 of 3 orders" in summary
+    assert "Feasible: yes" in summary
+    assert json.loads(out.read_text())["unassigned"] == []
+
+    assert main(["check", str(tiny_problem_path), str(out)]) == EXIT_OK
+    assert "Feasible: yes" in capsys.readouterr().out
+
+
+def test_solve_without_out_writes_json_to_stdout(
+    tiny_problem_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["solve", str(tiny_problem_path)]) == EXIT_OK
+    captured = capsys.readouterr()
+    assert "routes" in json.loads(captured.out)
+    assert "Feasible: yes" in captured.err
+
+
+def test_check_reports_violations(
+    tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bad = tmp_path / "bad.json"
+    bad.write_text(
+        json.dumps(
+            {
+                "routes": [
+                    {
+                        "driver_id": "d1",
+                        "stops": [
+                            {"order_id": "o1", "kind": "delivery"},
+                            {"order_id": "o1", "kind": "pickup"},
+                        ],
+                    }
+                ],
+                "unassigned": ["o2"],
+            }
+        )
+    )
+    assert main(["check", str(tiny_problem_path), str(bad)]) == EXIT_INFEASIBLE
+    out = capsys.readouterr().out
+    assert "Feasible: no (2 violations)" in out
+    assert "[precedence] d1: o1 is delivered (stop 1) before it is picked up (stop 2)" in out
+    assert "[unaccounted_order] o3 is neither on a route nor listed as unassigned" in out
+
+
+def test_matrix_cache_dir(tiny_problem_path: Path, tmp_path: Path) -> None:
+    cache = tmp_path / "cache"
+    args = ["solve", str(tiny_problem_path), "-o", str(tmp_path / "s.json")]
+    assert main([*args, "--cache-dir", str(cache)]) == EXIT_OK
+    assert len(list(cache.glob("*.npz"))) == 1
+
+
+def test_missing_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["solve", str(tmp_path / "nope.json")]) == EXIT_USAGE
+    assert "dispatchlab: error:" in capsys.readouterr().err
+
+
+def test_invalid_problem(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = tmp_path / "bad.json"
+    path.write_text('{"orders": [], "vehicles": [], "drivers": [], "colour": "red"}')
+    assert main(["solve", str(path)]) == EXIT_USAGE
+    assert "colour" in capsys.readouterr().err
+
+
+def test_invalid_matrix_settings(
+    tiny_problem_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["solve", str(tiny_problem_path), "--speed-kmh", "0"]) == EXIT_USAGE
+    assert "speed_kmh must be positive" in capsys.readouterr().err
+
+
+def test_unknown_solver_is_a_usage_error(tiny_problem_path: Path) -> None:
+    with pytest.raises(SystemExit) as excinfo:
+        main(["solve", str(tiny_problem_path), "--solver", "magic"])
+    assert excinfo.value.code == EXIT_USAGE

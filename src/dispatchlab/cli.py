@@ -1,9 +1,25 @@
-"""Command-line interface. M0 ships only the entry point; ``solve`` arrives in M1."""
+"""Command-line interface: ``dispatchlab solve`` and ``dispatchlab check``."""
 
 import argparse
+import sys
+from collections import defaultdict
 from collections.abc import Sequence
+from pathlib import Path
+from typing import TextIO
+
+from pydantic import ValidationError
 
 from dispatchlab import __version__
+from dispatchlab.feasibility import BreakVisit, FeasibilityReport, RouteSchedule, check_solution
+from dispatchlab.feasibility.violations import clock, duration
+from dispatchlab.instance import Instance
+from dispatchlab.matrix import CachedProvider, HaversineProvider, MatrixProvider
+from dispatchlab.models import Problem, Solution
+from dispatchlab.solvers import SOLVERS, get_solver
+
+EXIT_OK = 0
+EXIT_INFEASIBLE = 1
+EXIT_USAGE = 2
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -12,14 +28,169 @@ def build_parser() -> argparse.ArgumentParser:
         description="Dispatch and route optimization for last-mile delivery.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    commands = parser.add_subparsers(dest="command", metavar="COMMAND")
+
+    matrix = argparse.ArgumentParser(add_help=False)
+    group = matrix.add_argument_group("travel matrix")
+    group.add_argument(
+        "--speed-kmh", type=float, default=25.0, help="average speed (default: %(default)s)"
+    )
+    group.add_argument(
+        "--detour-factor",
+        type=float,
+        default=1.3,
+        help="road distance / straight-line distance (default: %(default)s)",
+    )
+    group.add_argument("--cache-dir", type=Path, help="cache matrices in this directory")
+
+    solve = commands.add_parser(
+        "solve",
+        parents=[matrix],
+        help="solve a problem",
+        description="Solve a problem and write the solution as JSON.",
+    )
+    solve.add_argument("problem", type=Path, help="problem JSON file")
+    solve.add_argument(
+        "--solver", choices=sorted(SOLVERS), default="greedy", help="(default: %(default)s)"
+    )
+    solve.add_argument("--seed", type=int, default=0, help="random seed (default: %(default)s)")
+    solve.add_argument("--time-limit", type=float, help="time limit in seconds")
+    solve.add_argument(
+        "-o",
+        "--out",
+        type=Path,
+        help="write the solution here; without it, the solution JSON goes to stdout "
+        "and the summary to stderr",
+    )
+
+    check = commands.add_parser(
+        "check",
+        parents=[matrix],
+        help="validate a solution",
+        description="Check a solution against its problem. Exits with 1 if it is infeasible.",
+    )
+    check.add_argument("problem", type=Path, help="problem JSON file")
+    check.add_argument("solution", type=Path, help="solution JSON file")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    parser.parse_args(argv)
-    parser.print_help()
-    return 0
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return EXIT_OK
+    try:
+        if args.command == "solve":
+            return _solve(args)
+        return _check(args)
+    except (OSError, ValidationError, ValueError) as exc:
+        print(f"dispatchlab: error: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+
+
+def _provider(args: argparse.Namespace) -> MatrixProvider:
+    provider: MatrixProvider = HaversineProvider(args.speed_kmh, args.detour_factor)
+    if args.cache_dir is not None:
+        provider = CachedProvider(provider, args.cache_dir)
+    return provider
+
+
+def _solve(args: argparse.Namespace) -> int:
+    problem = Problem.from_json_file(args.problem)
+    instance = Instance.build(problem, _provider(args))
+    solver = get_solver(args.solver)
+    solution = solver.solve(instance, seed=args.seed, time_limit=args.time_limit)
+    report = check_solution(instance, solution)
+
+    payload = solution.model_dump_json(indent=2) + "\n"
+    if args.out is not None:
+        args.out.write_text(payload, encoding="utf-8")
+        out = sys.stdout
+    else:
+        sys.stdout.write(payload)
+        out = sys.stderr
+    print_report(instance, solution, report, out, title=f"Solver: {solver.name}")
+    if args.out is not None:
+        print(f"Solution written to {args.out}", file=out)
+    return EXIT_OK if report.is_feasible else EXIT_INFEASIBLE
+
+
+def _check(args: argparse.Namespace) -> int:
+    problem = Problem.from_json_file(args.problem)
+    solution = Solution.model_validate_json(args.solution.read_bytes())
+    instance = Instance.build(problem, _provider(args))
+    report = check_solution(instance, solution)
+    print_report(instance, solution, report, sys.stdout, title=f"Solution: {args.solution}")
+    return EXIT_OK if report.is_feasible else EXIT_INFEASIBLE
+
+
+def print_report(
+    instance: Instance,
+    solution: Solution,
+    report: FeasibilityReport,
+    out: TextIO,
+    *,
+    title: str,
+) -> None:
+    problem = instance.problem
+    cost = report.cost
+    n_orders = len(problem.orders)
+    assigned = len(solution.assigned_order_ids() & instance.nodes.order_pos.keys())
+    print(f"Problem: {problem.name} ({n_orders} orders, {len(problem.drivers)} drivers)", file=out)
+    print(title, file=out)
+    print(
+        f"Assigned {assigned} of {n_orders} orders using {_plural(cost.vehicles_used, 'vehicle')}, "
+        f"{cost.distance / 1000:.1f} km, {duration(cost.duration)} on the road",
+        file=out,
+    )
+    for driver_id, schedule in report.schedules.items():
+        print(file=out)
+        _print_route(instance, driver_id, schedule, out)
+    print(file=out)
+    print(f"Unassigned: {', '.join(solution.unassigned) or 'none'}", file=out)
+    if report.is_feasible:
+        print("Feasible: yes", file=out)
+        return
+    print(f"Feasible: no ({len(report.violations)} violations)", file=out)
+    for v in report.violations:
+        print(f"  [{v.kind.value}] {v.message}", file=out)
+
+
+def _plural(n: int, noun: str) -> str:
+    return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
+
+
+def _print_route(instance: Instance, driver_id: str, schedule: RouteSchedule, out: TextIO) -> None:
+    idx = instance.nodes
+    drv = idx.problem.driver(driver_id)
+    print(
+        f"{driver_id} ({drv.vehicle_id}): {len(schedule.visits)} stops, "
+        f"{schedule.distance / 1000:.1f} km, {clock(schedule.start_time)}"
+        f"-{clock(schedule.end_arrival)}",
+        file=out,
+    )
+    print(f"  {'#':>3}  {'arrive':6}  {'start':6}  {'stop':<22}{'window':<13}  load", file=out)
+    breaks: dict[int, list[BreakVisit]] = defaultdict(list)
+    for brk in schedule.breaks:
+        breaks[brk.position].append(brk)
+    for k, visit in enumerate(schedule.visits):
+        _print_breaks(breaks[k], out)
+        window = f"{clock(idx.ready[visit.node])}-{clock(idx.due[visit.node])}"
+        print(
+            f"  {k + 1:>3}  {clock(visit.arrival):6}  {clock(visit.start):6}  "
+            f"{idx.describe(visit.node):<22}{window:<13}  {visit.weight:g} kg",
+            file=out,
+        )
+    _print_breaks(breaks[len(schedule.visits)], out)
+
+
+def _print_breaks(breaks: list[BreakVisit], out: TextIO) -> None:
+    for brk in breaks:
+        print(
+            f"  {'':>3}  {'':6}  {clock(brk.start):6}  break ({duration(brk.end - brk.start)})",
+            file=out,
+        )
 
 
 if __name__ == "__main__":
