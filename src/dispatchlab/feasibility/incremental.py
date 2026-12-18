@@ -225,6 +225,26 @@ class RouteState:
         Only insertions with ``delta < max_delta`` are checked and yielded. All
         insertions of an order cost O(L^2) steps in total for a route of L stops.
         """
+        return self._insertions(pickup, delivery, [max_delta])
+
+    def best_pair_insertion(
+        self, pickup: int, delivery: int, max_delta: float = float("inf")
+    ) -> tuple[float, int, int] | None:
+        """The cheapest feasible insertion with ``delta < max_delta``, or ``None``.
+
+        Ties go to the smallest ``(i, j)``. Cheaper than taking the minimum of
+        :meth:`pair_insertions` because the bound tightens as better insertions appear.
+        """
+        bound = [max_delta]
+        best = None
+        for best in self._insertions(pickup, delivery, bound):
+            bound[0] = best[0]
+        return best
+
+    def _insertions(
+        self, pickup: int, delivery: int, bound: list[float]
+    ) -> Iterator[tuple[float, int, int]]:
+        """Feasible insertions with ``delta < bound[0]``, read again for every candidate."""
         ev, path, dist = self.ev, self.path, self.ev.dist
         drv = ev.drivers[self.driver]
         last = len(path) - 1
@@ -248,7 +268,7 @@ class RouteState:
                 nxt = path[j + 1]
                 delta = head + dist[here][delivery] + dist[delivery][nxt] + total
                 delta -= prefix[j + 1] + base
-                if delta < max_delta:
+                if delta < bound[0]:
                     step = _step(ev, drv, t, b, here, delivery)
                     if step is not None and self._join(step[0], step[1], delivery, j + 1):
                         yield delta, i, j

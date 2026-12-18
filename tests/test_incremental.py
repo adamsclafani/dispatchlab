@@ -117,6 +117,11 @@ def test_pair_insertions_are_exactly_the_feasible_ones(instance: Instance) -> No
             if p in route:
                 continue
             found = {(i, j): delta for delta, i, j in state.pair_insertions(p, d)}
+            best = state.best_pair_insertion(p, d)
+            if found:
+                assert best == min((delta, i, j) for (i, j), delta in found.items())
+            else:
+                assert best is None
             expected = {}
             for i in range(len(route) + 1):
                 for j in range(i, len(route) + 1):
