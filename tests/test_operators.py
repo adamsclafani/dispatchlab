@@ -20,6 +20,7 @@ from dispatchlab.instance import Instance
 from dispatchlab.solvers import GreedyInsertion
 from dispatchlab.solvers.localsearch import (
     Bound,
+    CrossExchange,
     Move,
     Operator,
     PairRelocate,
@@ -41,6 +42,7 @@ OPERATORS: dict[str, Operator] = {
     "relocate": PairRelocate(),
     "swap": PairSwap(),
     "2opt": TwoOpt(),
+    "cross": CrossExchange(max_stops=4),
 }
 
 
@@ -116,9 +118,38 @@ def two_opt_neighbors(state: SearchState) -> Iterator[Routes]:
                     yield ((r, tuple(new)),)
 
 
+def whole_orders(segment: list[int]) -> bool:
+    return all(node ^ 1 in segment for node in segment)
+
+
+def cross_neighbors(state: SearchState, max_stops: int = 4) -> Iterator[Routes]:
+    def segments(route: list[int]) -> list[tuple[int, int]]:
+        """Half-open ranges, including empty ones, of whole orders only."""
+        n = len(route)
+        return [
+            (a, b)
+            for a in range(n + 1)
+            for b in range(a, min(a + max_stops, n) + 1)
+            if whole_orders(route[a:b])
+        ]
+
+    current = stops(state)
+    for r, first in enumerate(current):
+        for s in range(r + 1, len(current)):
+            second = current[s]
+            for a1, b1 in segments(first):
+                for a2, b2 in segments(second):
+                    if a1 == b1 and a2 == b2:
+                        continue
+                    new1 = first[:a1] + second[a2:b2] + first[b1:]
+                    new2 = second[:a2] + first[a1:b1] + second[b2:]
+                    yield ((r, tuple(new1)), (s, tuple(new2)))
+
+
 BRUTE_FORCE: dict[str, Neighbors] = {
     "relocate": relocate_neighbors,
     "2opt": two_opt_neighbors,
+    "cross": cross_neighbors,
 }
 
 

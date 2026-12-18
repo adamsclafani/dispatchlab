@@ -153,3 +153,65 @@ class TwoOpt:
                         yield Move(
                             self.name, delta, ((r, (*path[1:a], *reversed_, *path[b + 1 : -1])),)
                         )
+
+
+def complete_segments(route: RouteState, max_stops: int) -> list[tuple[int, int]]:
+    """Segments ``path[a:b + 1]`` of 1 to ``max_stops`` stops that hold whole orders only."""
+    path = route.path
+    last = len(path) - 1
+    out = []
+    for a in range(1, last):
+        open_pickups: set[int] = set()
+        for b in range(a, min(a + max_stops, last)):
+            node = path[b]
+            if not node & 1:
+                open_pickups.add(node)
+            elif node ^ 1 in open_pickups:
+                open_pickups.remove(node ^ 1)
+            else:
+                break  # its pickup is before the segment, so every longer one is split too
+            if not open_pickups:
+                out.append((a, b))
+    return out
+
+
+class CrossExchange:
+    """Swap a segment of one route with a segment of another.
+
+    Each segment holds whole orders only (both stops of every order in it), so pairs stay
+    together, and keeps its direction. One of the two segments may be empty, which moves
+    a block of orders to the other route. Segments have at most ``max_stops`` stops.
+    """
+
+    name = "cross"
+
+    def __init__(self, max_stops: int = 6) -> None:
+        self.max_stops = max_stops
+
+    def moves(self, state: SearchState, bound: Bound) -> Iterator[Move]:
+        routes = state.routes
+        # (a, b) is path[a:b + 1]; an empty segment before path[a] is (a, a - 1).
+        segments = [
+            [(a, a - 1) for a in range(1, len(route.path))]
+            + complete_segments(route, self.max_stops)
+            for route in routes
+        ]
+        for r, first in enumerate(routes):
+            for s in range(r + 1, len(routes)):
+                second = routes[s]
+                for a1, b1 in segments[r]:
+                    seg1 = first.path[a1 : b1 + 1]
+                    for a2, b2 in segments[s]:
+                        if not seg1 and a2 > b2:
+                            continue
+                        seg2 = second.path[a2 : b2 + 1]
+                        delta = first.splice_delta(a1 - 1, seg2, b1 + 1)
+                        delta += second.splice_delta(a2 - 1, seg1, b2 + 1)
+                        if (
+                            delta < bound.value
+                            and first.splice_feasible(a1 - 1, seg2, b1 + 1)
+                            and second.splice_feasible(a2 - 1, seg1, b2 + 1)
+                        ):
+                            new1 = (*first.path[1:a1], *seg2, *first.path[b1 + 1 : -1])
+                            new2 = (*second.path[1:a2], *seg1, *second.path[b2 + 1 : -1])
+                            yield Move(self.name, delta, ((r, new1), (s, new2)))
