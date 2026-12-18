@@ -32,10 +32,39 @@ order; it is 0 for static problems and used by the simulator for dynamic arrival
 ## Drivers and vehicles
 
 Each driver operates exactly one vehicle, and a vehicle belongs to at most one driver.
-A route starts at the driver's `start_location` at or after `shift.start` and must end
-at the driver's `return_location` by `shift.end`. A `Break` must start inside its
-window and lasts `duration` seconds; breaks are scheduled by the feasibility checker,
-not written into routes as stops.
+A route starts at the driver's `start_location` at `shift.start` and must end at the
+driver's `return_location` by `shift.end`. A `Break` must start inside its window and
+lasts `duration` seconds. Breaks are not written into routes as stops; the scheduler
+places them.
+
+## Schedule rules
+
+The same scheduler (`dispatchlab.feasibility.schedule`) is used by the feasibility
+checker and by every solver, so they always agree on what is feasible.
+
+- Arriving early at a stop means waiting until it is ready. A pickup is ready at the
+  later of its window start and the order's release time.
+- The driver leaves each stop as soon as service ends.
+- Breaks are taken in order of window start, at the current stop or depot, before
+  departing. A break is taken as soon as its window is open. If the window is not open
+  yet, the driver waits for it only when postponing the break to the next stop would
+  make it start too late. Otherwise the break is postponed.
+- Breaks still pending when the driver reaches the end depot are not required.
+- Times in messages and reports are shown as `HH:MM` since the horizon start.
+
+## Node numbering
+
+Solvers use integer nodes (see `dispatchlab.instance`). With `D` drivers and `N`
+orders: nodes `0..D-1` are start depots, `D..2D-1` end depots, and order `k` has its
+pickup at `2D + 2k` and its delivery at `2D + 2k + 1`. The travel matrix uses the same
+numbering.
+
+## Cost
+
+`Cost` reports total distance and total route duration (from shift start to return,
+including waiting and breaks) over the drivers that have at least one stop, the number
+of vehicles used, and the number of unassigned orders. Solvers in M1 minimize added
+distance; richer objectives come with ALNS in M4.
 
 ## Models versus solver state
 
