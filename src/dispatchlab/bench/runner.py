@@ -123,23 +123,43 @@ def render_markdown(results: Sequence[RunResult], *, title: str, notes: Sequence
     lines = [f"# {title}", ""]
     for note in notes:
         lines += [note, ""]
+    solvers = list(dict.fromkeys(r.solver for r in results))
+    # With several solvers, each is also compared with the first, instance by instance.
+    baseline = {r.instance: r.distance for r in results if r.solver == solvers[0]}
+    compare = len(solvers) > 1
     lines += ["## Summary", ""]
+    if compare:
+        lines += [
+            f"Distance vs {solvers[0]} is the mean change in distance per instance "
+            f"relative to {solvers[0]}.",
+            "",
+        ]
     lines += [
         "| Solver | Instances | Feasible | Unassigned | Vehicles | BKS vehicles "
-        "| Same vehicles as BKS | Mean distance gap | Runtime |",
-        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        "| Same vehicles as BKS | Mean distance gap "
+        + (f"| Distance vs {solvers[0]} " if compare else "")
+        + "| Runtime |",
+        "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
+        + ("---: | " if compare else "")
+        + "---: |",
     ]
-    for solver in dict.fromkeys(r.solver for r in results):
+    for solver in solvers:
         rs = [r for r in results if r.solver == solver]
         with_bks = [r for r in rs if r.bks_vehicles is not None]
         gaps = [g for r in with_bks if (g := r.distance_gap_pct) is not None]
+        changes = [
+            100 * (r.distance - base) / base
+            for r in rs
+            if (base := baseline.get(r.instance))  # skips a zero-distance baseline
+        ]
         lines.append(
             f"| {solver} | {len(rs)} | {sum(r.feasible for r in rs)} "
             f"| {sum(r.unassigned for r in rs)} | {sum(r.vehicles for r in rs)} "
             f"| {_or_dash(sum(r.bks_vehicles or 0 for r in with_bks) if with_bks else None)} "
             f"| {_or_dash(sum(r.vehicle_gap == 0 for r in with_bks) if with_bks else None)} "
             f"| {_pct(statistics.fmean(gaps) if gaps else None)} "
-            f"| {sum(r.runtime_s for r in rs):.1f} s |"
+            + (f"| {_pct(statistics.fmean(changes) if changes else None)} " if compare else "")
+            + f"| {sum(r.runtime_s for r in rs):.1f} s |"
         )
     lines += [
         "",
