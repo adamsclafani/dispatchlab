@@ -5,6 +5,7 @@ from dispatchlab.solvers.localsearch.operators import (
     Operator,
     PairRelocate,
     PairSwap,
+    StopRelocate,
     TwoOpt,
 )
 from dispatchlab.solvers.localsearch.state import Bound, Move, SearchState
@@ -17,5 +18,6 @@ __all__ = [
     "PairRelocate",
     "PairSwap",
     "SearchState",
+    "StopRelocate",
     "TwoOpt",
 ]

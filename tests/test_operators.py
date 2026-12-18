@@ -26,6 +26,7 @@ from dispatchlab.solvers.localsearch import (
     PairRelocate,
     PairSwap,
     SearchState,
+    StopRelocate,
     TwoOpt,
 )
 from dispatchlab.solvers.localsearch.state import order_positions
@@ -43,6 +44,7 @@ OPERATORS: dict[str, Operator] = {
     "swap": PairSwap(),
     "2opt": TwoOpt(),
     "cross": CrossExchange(max_stops=4),
+    "stop": StopRelocate(),
 }
 
 
@@ -146,10 +148,21 @@ def cross_neighbors(state: SearchState, max_stops: int = 4) -> Iterator[Routes]:
                     yield ((r, tuple(new1)), (s, tuple(new2)))
 
 
+def stop_neighbors(state: SearchState) -> Iterator[Routes]:
+    for r, route in enumerate(stops(state)):
+        for a, x in enumerate(route):
+            rest = route[:a] + route[a + 1 :]
+            for c in range(len(rest) + 1):
+                new = [*rest[:c], x, *rest[c:]]
+                if new != route and in_order(new):
+                    yield ((r, tuple(new)),)
+
+
 BRUTE_FORCE: dict[str, Neighbors] = {
     "relocate": relocate_neighbors,
     "2opt": two_opt_neighbors,
     "cross": cross_neighbors,
+    "stop": stop_neighbors,
 }
 
 

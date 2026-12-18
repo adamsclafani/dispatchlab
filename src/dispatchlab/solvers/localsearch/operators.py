@@ -215,3 +215,38 @@ class CrossExchange:
                             new1 = (*first.path[1:a1], *seg2, *first.path[b1 + 1 : -1])
                             new2 = (*second.path[1:a2], *seg1, *second.path[b2 + 1 : -1])
                             yield Move(self.name, delta, ((r, new1), (s, new2)))
+
+
+class StopRelocate:
+    """Move a single stop to another position in its own route.
+
+    A pickup stays before its delivery and a delivery after its pickup.
+    """
+
+    name = "stop"
+
+    def moves(self, state: SearchState, bound: Bound) -> Iterator[Move]:
+        for r, route in enumerate(state.routes):
+            path = route.path
+            last = len(path) - 1
+            position = {node: m for m, node in enumerate(path)}
+            for a in range(1, last):
+                x = path[a]
+                partner = position[x ^ 1]
+                is_delivery = x & 1
+                # Later: x goes right after path[c]. A pickup must stay before its delivery.
+                for c in range(a + 1, last if is_delivery else partner):
+                    middle = (*path[a + 1 : c + 1], x)
+                    yield from self._move(r, route, a - 1, middle, c + 1, bound)
+                # Earlier: x goes right before path[c]. A delivery must stay after its pickup.
+                for c in range(partner + 1 if is_delivery else 1, a):
+                    middle = (x, *path[c:a])
+                    yield from self._move(r, route, c - 1, middle, a + 1, bound)
+
+    def _move(  # noqa: PLR0917 - internal helper
+        self, r: int, route: RouteState, i: int, middle: tuple[int, ...], k: int, bound: Bound
+    ) -> Iterator[Move]:
+        delta = route.splice_delta(i, middle, k)
+        if delta < bound.value and route.splice_feasible(i, middle, k):
+            path = route.path
+            yield Move(self.name, delta, ((r, (*path[1 : i + 1], *middle, *path[k:-1])),))
