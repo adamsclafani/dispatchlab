@@ -50,6 +50,7 @@ class IncrementalEvaluator:
         self.weight = list(idx.weight)
         self.volume = list(idx.volume)
         self.n_drivers = idx.n_drivers
+        self.end_limit = 2 * idx.n_drivers
         drivers: list[_DriverData] = []
         for drv in idx.problem.drivers:
             cap = idx.problem.vehicle(drv.vehicle_id).capacity
@@ -267,7 +268,11 @@ class RouteState:
     def _insertions(
         self, pickup: int, delivery: int, bound: list[float]
     ) -> Iterator[tuple[float, int, int]]:
-        """Feasible insertions with ``delta < bound[0]``, read again for every candidate."""
+        """Feasible insertions with ``delta < bound[0]``, read again for every candidate.
+
+        Walks are cut short by distance alone: once the pickup's detour plus the cheapest
+        delivery detour still ahead cannot beat the bound, no later position can.
+        """
         ev, path, dist = self.ev, self.path, self.ev.dist
         drv = ev.drivers[self.driver]
         last = len(path) - 1
@@ -275,8 +280,19 @@ class RouteState:
         base = self.distance
         prefix = self.cum_dist
         total = prefix[-1]
+        dist_p, dist_d = dist[pickup], dist[delivery]
+        # cheapest[j]: least extra distance of the delivery right after path[j'], j' >= j.
+        cheapest = [_INF] * (last + 1)
+        for j in range(last - 1, -1, -1):
+            a, b = path[j], path[j + 1]
+            cheapest[j] = min(cheapest[j + 1], dist[a][delivery] + dist_d[b] - dist[a][b])
         for i in range(last):
-            a = path[i]
+            a, after = path[i], path[i + 1]
+            detour = dist[a][pickup] + dist_p[after] - dist[a][after]  # pickup alone
+            limit = bound[0] + _SLACK
+            together = dist[a][pickup] + dist_p[delivery] + dist_d[after] - dist[a][after]
+            if together + total - base >= limit and detour + cheapest[i + 1] >= limit:
+                continue
             w, v = self.load_weight[i] + wp, self.load_volume[i] + vp
             if w > drv.max_weight or v > drv.max_volume:
                 continue
@@ -288,8 +304,10 @@ class RouteState:
             # Distance of path[:i+1] + [pickup] + path[i+1:j+1], extended as j grows.
             head = prefix[i] + dist[a][pickup]
             for j in range(i, last):
+                if j > i and detour + cheapest[j] >= bound[0] + _SLACK:
+                    break  # no delivery position from here on can beat the bound
                 nxt = path[j + 1]
-                delta = head + dist[here][delivery] + dist[delivery][nxt] + total
+                delta = head + dist[here][delivery] + dist_d[nxt] + total
                 delta -= prefix[j + 1] + base
                 if delta < bound[0]:
                     step = _step(ev, drv, t, b, here, delivery)
@@ -311,6 +329,12 @@ class RouteState:
                 here = nxt
 
 
+_INF = float("inf")
+_SLACK = 1e-7
+"""Pruning by distance only skips candidates at least this much above the bound, so
+rounding differences between the two ways of summing a delta never skip a real one."""
+
+
 def _step(  # noqa: PLR0917 - hot path, positional arguments are cheaper
     ev: IncrementalEvaluator, drv: _DriverData, t: float, b: int, here: int, node: int
 ) -> tuple[float, int] | None:
@@ -320,27 +344,31 @@ def _step(  # noqa: PLR0917 - hot path, positional arguments are cheaper
     breaks taken by then, or ``None`` if a window, break or the shift end is violated.
     This mirrors ``_RouteRun.serve`` and ``_RouteRun.finish`` in fail-fast mode.
     """
-    dur_here = ev.dur[here]
-    is_end = ev.is_end(node)
+    is_end = ev.n_drivers <= node < ev.end_limit
     breaks = drv.breaks
-    while b < len(breaks):
-        a, close, length = breaks[b]
-        if t >= a:
-            start = t
-        else:
-            arrival = t + dur_here[node]
-            nxt_done = arrival if is_end else max(arrival, ev.ready[node]) + ev.service[node]
-            if nxt_done <= close + EPS:
-                break
-            start = a
-        if start > close + EPS:
-            return None
-        b += 1
-        t = start + length
-    arrival = t + dur_here[node]
+    if b < len(breaks):
+        dur_here = ev.dur[here]
+        while b < len(breaks):
+            a, close, length = breaks[b]
+            if t >= a:
+                start = t
+            else:
+                arrival = t + dur_here[node]
+                if not is_end:
+                    ready = ev.ready[node]
+                    arrival = (ready if ready > arrival else arrival) + ev.service[node]
+                if arrival <= close + EPS:  # done at the next stop in time: postpone
+                    break
+                start = a
+            if start > close + EPS:
+                return None
+            b += 1
+            t = start + length
+    arrival = t + ev.dur[here][node]
     if is_end:
         return (arrival, b) if arrival <= drv.shift_end + EPS else None
-    start = max(arrival, ev.ready[node])
+    ready = ev.ready[node]
+    start = ready if ready > arrival else arrival
     if start > ev.due[node] + EPS:
         return None
     return start + ev.service[node], b
