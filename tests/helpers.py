@@ -1,0 +1,87 @@
+"""Builders for small, hand-checkable test problems.
+
+Locations live on a line: only ``lon`` matters. :class:`LineProvider` makes travel
+take exactly 1000 seconds (and 1000 meters) per unit of longitude, so a stop at
+``lon=0.1`` is 100 s from the depot at ``lon=0``.
+"""
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+
+from dispatchlab.instance import Instance
+from dispatchlab.matrix import TravelMatrix
+from dispatchlab.models import Location, Problem
+
+
+class LineProvider:
+    def build(self, locations: Sequence[Location]) -> TravelMatrix:
+        x = np.array([loc.lon for loc in locations]) * 1000
+        d = np.abs(x[:, None] - x[None, :])
+        return TravelMatrix(distance=d, duration=d.copy())
+
+    def cache_key(self) -> str:
+        return "line"
+
+
+def at(x: float) -> dict[str, float]:
+    return {"lat": 0.0, "lon": x}
+
+
+def order(
+    oid: str,
+    pickup: float,
+    delivery: float,
+    *,
+    pw: tuple[float, float] = (0, 10_000),
+    dw: tuple[float, float] = (0, 10_000),
+    **extra: Any,
+) -> dict[str, Any]:
+    return {
+        "id": oid,
+        "pickup": at(pickup),
+        "delivery": at(delivery),
+        "pickup_window": {"start": pw[0], "end": pw[1]},
+        "delivery_window": {"start": dw[0], "end": dw[1]},
+        **extra,
+    }
+
+
+def driver(
+    did: str,
+    *,
+    depot: float = 0.0,
+    shift: tuple[float, float] = (0, 10_000),
+    breaks: Sequence[tuple[float, float, float]] = (),
+    **extra: Any,
+) -> dict[str, Any]:
+    return {
+        "id": did,
+        "vehicle_id": f"v-{did}",
+        "start_location": at(depot),
+        "shift": {"start": shift[0], "end": shift[1]},
+        "breaks": [{"window": {"start": a, "end": b}, "duration": dur} for a, b, dur in breaks],
+        **extra,
+    }
+
+
+def problem(
+    orders: Sequence[dict[str, Any]],
+    drivers: Sequence[dict[str, Any]] | None = None,
+    capacity: tuple[float, float] = (100.0, 10.0),
+) -> Problem:
+    drivers = list(drivers) if drivers is not None else [driver("d1")]
+    vehicles = [
+        {"id": d["vehicle_id"], "capacity": {"weight_kg": capacity[0], "volume_m3": capacity[1]}}
+        for d in drivers
+    ]
+    return Problem.model_validate({"orders": orders, "vehicles": vehicles, "drivers": drivers})
+
+
+def line_instance(
+    orders: Sequence[dict[str, Any]],
+    drivers: Sequence[dict[str, Any]] | None = None,
+    capacity: tuple[float, float] = (100.0, 10.0),
+) -> Instance:
+    return Instance.build(problem(orders, drivers, capacity), LineProvider())

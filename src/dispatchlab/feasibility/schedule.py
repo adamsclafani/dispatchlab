@@ -1,0 +1,263 @@
+"""Timing simulation of a single route, shared by the checker and the solvers.
+
+Schedule rules:
+
+* The driver leaves the start depot at ``shift.start``.
+* Arriving early at a stop means waiting until it is ready; service then starts.
+  Starting service after the window closes is a ``TIME_WINDOW`` violation.
+* The driver leaves a stop as soon as its service is done.
+* Breaks are taken in order of window start, at the current stop (or depot) before
+  departing, using the earliest-break policy:
+
+  1. if the break window is already open, take the break now;
+  2. otherwise, if postponing it to the next stop would make it start after its window
+     closes, wait here until the window opens and take it;
+  3. otherwise postpone it.
+
+  A break that can only start after its window closes is a ``BREAK_MISSED`` violation.
+  Breaks still pending when the driver reaches the end depot are not required: the
+  shift is over.
+* Arriving at the end depot after ``shift.end`` is a ``SHIFT_END`` violation.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from dispatchlab.feasibility.violations import Violation, ViolationKind, clock, duration
+from dispatchlab.instance import Instance, NodeKind
+
+EPS = 1e-6
+"""Tolerance for floating-point comparisons of times and loads."""
+
+
+@dataclass(frozen=True, slots=True)
+class Visit:
+    """Timing at one stop. ``weight`` and ``volume`` are on board after service."""
+
+    node: int
+    arrival: float
+    start: float
+    departure: float
+    weight: float
+    volume: float
+
+
+@dataclass(frozen=True, slots=True)
+class BreakVisit:
+    """A break taken after ``position`` stops (0 means at the start depot)."""
+
+    break_index: int
+    position: int
+    start: float
+    end: float
+
+
+@dataclass(frozen=True, slots=True)
+class RouteSchedule:
+    driver: int
+    visits: tuple[Visit, ...]
+    breaks: tuple[BreakVisit, ...]
+    start_time: float
+    end_arrival: float
+    distance: float
+    violations: tuple[Violation, ...]
+
+    @property
+    def feasible(self) -> bool:
+        return not self.violations
+
+    @property
+    def duration(self) -> float:
+        return self.end_arrival - self.start_time
+
+
+class _InfeasibleError(Exception):
+    """Raised internally to stop at the first violation in fail-fast mode."""
+
+
+class RouteEvaluator:
+    """Simulates routes of an :class:`Instance`.
+
+    Routes are given as node sequences without depots. The evaluator assumes each node
+    appears at most once; the checker enforces that before calling it. A delivery whose
+    pickup is not on the route at all is tolerated here (the checker reports it), and so
+    is a pickup without its delivery.
+    """
+
+    def __init__(self, instance: Instance) -> None:
+        self.instance = instance
+        # Nested lists make scalar lookups in a Python loop much faster than numpy.
+        self.dist: list[list[float]] = instance.matrix.distance.tolist()
+        self.dur: list[list[float]] = instance.matrix.duration.tolist()
+
+    def evaluate(self, driver: int, route: Sequence[int]) -> RouteSchedule:
+        return _RouteRun(self, driver, route, fail_fast=False).run()
+
+    def is_feasible(self, driver: int, route: Sequence[int]) -> bool:
+        try:
+            _RouteRun(self, driver, route, fail_fast=True).run()
+        except _InfeasibleError:
+            return False
+        return True
+
+
+class _RouteRun:
+    """State of one route simulation. See the module docstring for the rules."""
+
+    def __init__(
+        self, evaluator: RouteEvaluator, driver: int, route: Sequence[int], *, fail_fast: bool
+    ) -> None:
+        self.idx = evaluator.instance.nodes
+        self.dist, self.dur = evaluator.dist, evaluator.dur
+        self.driver = driver
+        self.drv = self.idx.problem.drivers[driver]
+        self.cap = self.idx.problem.vehicle(self.drv.vehicle_id).capacity
+        self.route = route
+        self.fail_fast = fail_fast
+
+        self.position = {node: k for k, node in enumerate(route)}
+        self.pending = sorted(range(len(self.drv.breaks)), key=self._break_start)
+        self.breaks: list[BreakVisit] = []
+        self.visits: list[Visit] = []
+        self.violations: list[Violation] = []
+        self.on_board: set[int] = set()
+        self.t = self.drv.shift.start
+        self.here = self.idx.start(driver)
+        self.weight = self.volume = self.distance = 0.0
+
+    def _break_start(self, b: int) -> float:
+        return self.drv.breaks[b].window.start
+
+    def violate(
+        self,
+        kind: ViolationKind,
+        message: str,
+        *,
+        order_id: str | None = None,
+        stop_index: int | None = None,
+        amount: float | None = None,
+    ) -> None:
+        drv_id = self.drv.id
+        self.violations.append(
+            Violation(kind, f"{drv_id}: {message}", drv_id, order_id, stop_index, amount)
+        )
+        if self.fail_fast:
+            raise _InfeasibleError
+
+    def run(self) -> RouteSchedule:
+        for k, node in enumerate(self.route):
+            self.serve(k, node)
+        self.finish()
+        return RouteSchedule(
+            driver=self.driver,
+            visits=tuple(self.visits),
+            breaks=tuple(self.breaks),
+            start_time=self.drv.shift.start,
+            end_arrival=self.t,
+            distance=self.distance,
+            violations=tuple(self.violations),
+        )
+
+    def take_breaks(self, nxt: int, served: int) -> None:
+        """Take every pending break the earliest-break policy says to take before leaving."""
+        idx = self.idx
+        while self.pending:
+            number = self.pending[0]
+            brk = self.drv.breaks[number]
+            a, b = brk.window.start, brk.window.end
+            if self.t >= a:
+                start = self.t
+            else:
+                arrival = self.t + self.dur[self.here][nxt]
+                if idx.kind[nxt] is NodeKind.END:
+                    next_departure = arrival
+                else:
+                    next_departure = max(arrival, idx.ready[nxt]) + idx.service[nxt]
+                if next_departure <= b + EPS:
+                    return
+                start = a
+            if start > b + EPS:
+                self.violate(
+                    ViolationKind.BREAK_MISSED,
+                    f"break {number + 1} can start at {clock(start)} at the earliest, "
+                    f"{duration(start - b)} after its window closes at {clock(b)}",
+                    amount=start - b,
+                )
+            self.pending.pop(0)
+            self.breaks.append(BreakVisit(number, served, start, start + brk.duration))
+            self.t = start + brk.duration
+
+    def serve(self, k: int, node: int) -> None:
+        idx = self.idx
+        order = idx.order[node]
+        order_id = idx.problem.orders[order].id
+        if idx.kind[node] is NodeKind.DELIVERY and self.position.get(node ^ 1, -1) > k:
+            self.violate(
+                ViolationKind.PRECEDENCE,
+                f"{order_id} is delivered (stop {k + 1}) before it is picked up "
+                f"(stop {self.position[node ^ 1] + 1})",
+                order_id=order_id,
+                stop_index=k,
+            )
+
+        self.take_breaks(node, k)
+        arrival = self.t + self.dur[self.here][node]
+        start = max(arrival, idx.ready[node])
+        late = start - idx.due[node]
+        if late > EPS:
+            self.violate(
+                ViolationKind.TIME_WINDOW,
+                f"starts {idx.describe(node)} at {clock(start)}, {duration(late)} "
+                f"after the window closes at {clock(idx.due[node])}",
+                order_id=order_id,
+                stop_index=k,
+                amount=late,
+            )
+        self.distance += self.dist[self.here][node]
+        self.update_load(k, node, order, order_id)
+        self.t = start + idx.service[node]
+        self.visits.append(Visit(node, arrival, start, self.t, self.weight, self.volume))
+        self.here = node
+
+    def update_load(self, k: int, node: int, order: int, order_id: str) -> None:
+        idx, cap = self.idx, self.cap
+        if idx.kind[node] is NodeKind.PICKUP:
+            self.on_board.add(order)
+        elif order in self.on_board:
+            self.on_board.discard(order)
+        else:
+            return  # delivery without a preceding pickup on this route: nothing to unload
+        self.weight += idx.weight[node]
+        self.volume += idx.volume[node]
+        label = idx.describe(node)
+        if self.weight > cap.weight_kg + EPS:
+            self.violate(
+                ViolationKind.CAPACITY_WEIGHT,
+                f"carries {self.weight:g} kg after {label}, over the {cap.weight_kg:g} kg capacity",
+                order_id=order_id,
+                stop_index=k,
+                amount=self.weight - cap.weight_kg,
+            )
+        if self.volume > cap.volume_m3 + EPS:
+            self.violate(
+                ViolationKind.CAPACITY_VOLUME,
+                f"carries {self.volume:g} m3 after {label}, over the {cap.volume_m3:g} m3 capacity",
+                order_id=order_id,
+                stop_index=k,
+                amount=self.volume - cap.volume_m3,
+            )
+
+    def finish(self) -> None:
+        end = self.idx.end(self.driver)
+        self.take_breaks(end, len(self.route))
+        self.distance += self.dist[self.here][end]
+        self.t += self.dur[self.here][end]
+        self.here = end
+        late = self.t - self.drv.shift.end
+        if late > EPS:
+            self.violate(
+                ViolationKind.SHIFT_END,
+                f"returns to the depot at {clock(self.t)}, {duration(late)} after the shift "
+                f"ends at {clock(self.drv.shift.end)}",
+                amount=late,
+            )
