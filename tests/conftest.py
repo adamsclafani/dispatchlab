@@ -4,12 +4,12 @@ import pytest
 
 from dispatchlab.models import Problem
 
-DATA_DIR = Path(__file__).parent / "data"
+EXAMPLES_DIR = Path(__file__).parent.parent / "examples"
 
 
 @pytest.fixture
 def tiny_problem_path() -> Path:
-    return DATA_DIR / "tiny_problem.json"
+    return EXAMPLES_DIR / "tiny_problem.json"
 
 
 @pytest.fixture
