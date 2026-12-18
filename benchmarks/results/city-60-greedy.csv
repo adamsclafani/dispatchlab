@@ -1,0 +1,11 @@
+instance,solver,orders,feasible,vehicles,distance,unassigned,runtime_s,bks_vehicles,bks_distance,vehicle_gap,distance_gap_pct
+city-60o-10d-s1,greedy,60,True,6,481164.5294,0,0.1899,,,,
+city-60o-10d-s10,greedy,60,True,5,526397.7605,1,0.2376,,,,
+city-60o-10d-s2,greedy,60,True,5,421472.7643,0,0.2197,,,,
+city-60o-10d-s3,greedy,60,True,6,469169.2485,0,0.2089,,,,
+city-60o-10d-s4,greedy,60,True,5,419157.2633,0,0.1649,,,,
+city-60o-10d-s5,greedy,60,True,5,433665.9422,0,0.1971,,,,
+city-60o-10d-s6,greedy,60,True,6,479495.4513,0,0.2591,,,,
+city-60o-10d-s7,greedy,60,True,5,439757.0102,0,0.1996,,,,
+city-60o-10d-s8,greedy,60,True,6,469620.5459,0,0.1473,,,,
+city-60o-10d-s9,greedy,60,True,6,473940.7648,0,0.1867,,,,
