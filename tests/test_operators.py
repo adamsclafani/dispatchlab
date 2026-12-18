@@ -263,6 +263,16 @@ def test_moves_respect_a_bound_lowered_while_scanning(name: str, state: SearchSt
         bound.value = move.delta
 
 
+@pytest.mark.parametrize("name", list(OPERATORS))
+@PROPERTY
+@given(state=states(max_orders=6))
+def test_no_new_routes_when_they_are_not_allowed(name: str, state: SearchState) -> None:
+    locked = SearchState(state.instance, stops(state), allow_new_routes=False)
+    for move in OPERATORS[name].moves(locked, Bound(float("inf"))):
+        for r, new in move.routes:
+            assert not new or len(locked.routes[r]), f"{name} opened route {r}"
+
+
 # --- examples -----------------------------------------------------------------------
 
 

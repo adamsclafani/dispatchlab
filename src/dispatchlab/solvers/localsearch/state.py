@@ -39,12 +39,22 @@ class SearchState:
     """Feasible routes for every driver, each with its cached schedule.
 
     Orders that are on no route are unassigned. Moves only rearrange assigned orders,
-    so the unassigned set never changes.
+    so the unassigned set never changes. With ``allow_new_routes`` false, no move puts
+    stops on an empty route, so the number of vehicles used never grows. ``evaluator``
+    reuses the tables of an existing :class:`IncrementalEvaluator` for ``instance``.
     """
 
-    def __init__(self, instance: Instance, routes: Sequence[Sequence[int]]) -> None:
+    def __init__(
+        self,
+        instance: Instance,
+        routes: Sequence[Sequence[int]],
+        *,
+        allow_new_routes: bool = True,
+        evaluator: IncrementalEvaluator | None = None,
+    ) -> None:
         self.instance = instance
-        self.evaluator = IncrementalEvaluator(instance)
+        self.allow_new_routes = allow_new_routes
+        self.evaluator = evaluator if evaluator is not None else IncrementalEvaluator(instance)
         self.routes: list[RouteState] = [
             self.evaluator.route(r, route) for r, route in enumerate(routes)
         ]
