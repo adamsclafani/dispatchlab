@@ -1,1 +1,17 @@
-"""Solution validation with human-readable violation reports (milestone M1)."""
+"""Solution validation with human-readable violation reports."""
+
+from dispatchlab.feasibility.checker import Cost, FeasibilityReport, check_solution
+from dispatchlab.feasibility.schedule import BreakVisit, RouteEvaluator, RouteSchedule, Visit
+from dispatchlab.feasibility.violations import Violation, ViolationKind
+
+__all__ = [
+    "BreakVisit",
+    "Cost",
+    "FeasibilityReport",
+    "RouteEvaluator",
+    "RouteSchedule",
+    "Violation",
+    "ViolationKind",
+    "Visit",
+    "check_solution",
+]
