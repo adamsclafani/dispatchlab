@@ -241,6 +241,29 @@ class RouteState:
             bound[0] = best[0]
         return best
 
+    def pair_insertion_lower_bound(self, pickup: int, delivery: int) -> float:
+        """A lower bound on the delta of any insertion of the order, feasible or not.
+
+        It is the cheapest insertion by distance alone, found in O(L), minus a small
+        margin for rounding, so it can rule out a route before :meth:`pair_insertions`.
+        """
+        path, dist = self.path, self.ev.dist
+        last = len(path) - 1
+        best = float("inf")
+        best_delivery_after = float("inf")  # cheapest delivery slot j > i, built backward
+        for i in range(last - 1, -1, -1):
+            a, b = path[i], path[i + 1]
+            ab = dist[a][b]
+            together = dist[a][pickup] + dist[pickup][delivery] + dist[delivery][b] - ab
+            apart = dist[a][pickup] + dist[pickup][b] - ab + best_delivery_after
+            best = min(best, together, apart)
+            best_delivery_after = min(
+                best_delivery_after, dist[a][delivery] + dist[delivery][b] - ab
+            )
+        # An empty route is not counted until it has stops, so it costs the whole trip.
+        empty_bonus = self.cum_dist[-1] if last == 1 else 0.0
+        return best + empty_bonus - 1e-6
+
     def _insertions(
         self, pickup: int, delivery: int, bound: list[float]
     ) -> Iterator[tuple[float, int, int]]:
