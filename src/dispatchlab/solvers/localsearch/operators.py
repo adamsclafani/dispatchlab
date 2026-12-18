@@ -121,3 +121,35 @@ class PairSwap:
                             removed + into_x[0] + into_y[0],
                             ((x.route, new_x), (y.route, new_y)),
                         )
+
+
+class TwoOpt:
+    """Reverse a segment of one route.
+
+    A reversal that would put a delivery before its pickup, which happens exactly when
+    the segment holds both stops of an order, is skipped.
+    """
+
+    name = "2opt"
+
+    def moves(self, state: SearchState, bound: Bound) -> Iterator[Move]:
+        for r, route in enumerate(state.routes):
+            path = route.path
+            last = len(path) - 1
+            for a in range(1, last - 1):
+                pickups: set[int] = set()
+                for b in range(a, last):
+                    node = path[b]
+                    if node & 1:
+                        if node ^ 1 in pickups:
+                            break  # this and every longer segment holds a whole order
+                    else:
+                        pickups.add(node)
+                    if b == a:
+                        continue
+                    reversed_ = path[b : a - 1 : -1]
+                    delta = route.splice_delta(a - 1, reversed_, b + 1)
+                    if delta < bound.value and route.splice_feasible(a - 1, reversed_, b + 1):
+                        yield Move(
+                            self.name, delta, ((r, (*path[1:a], *reversed_, *path[b + 1 : -1])),)
+                        )

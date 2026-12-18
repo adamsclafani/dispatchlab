@@ -25,6 +25,7 @@ from dispatchlab.solvers.localsearch import (
     PairRelocate,
     PairSwap,
     SearchState,
+    TwoOpt,
 )
 from dispatchlab.solvers.localsearch.state import order_positions
 from tests.helpers import driver, line_instance, order
@@ -36,7 +37,11 @@ Routes = tuple[tuple[int, tuple[int, ...]], ...]
 Neighbors = Callable[[SearchState], Iterator[Routes]]
 """Brute force: every candidate neighbor of an operator, feasible or not."""
 
-OPERATORS: dict[str, Operator] = {"relocate": PairRelocate(), "swap": PairSwap()}
+OPERATORS: dict[str, Operator] = {
+    "relocate": PairRelocate(),
+    "swap": PairSwap(),
+    "2opt": TwoOpt(),
+}
 
 
 def greedy_state(instance: Instance) -> SearchState:
@@ -92,7 +97,29 @@ def relocate_neighbors(state: SearchState) -> Iterator[Routes]:
                     yield ((r, new),)
 
 
-BRUTE_FORCE: dict[str, Neighbors] = {"relocate": relocate_neighbors}
+def in_order(route: list[int]) -> bool:
+    """Every delivery comes after its pickup (pickups are even, deliveries odd)."""
+    seen: set[int] = set()
+    for node in route:
+        if node & 1 and node ^ 1 not in seen:
+            return False
+        seen.add(node)
+    return True
+
+
+def two_opt_neighbors(state: SearchState) -> Iterator[Routes]:
+    for r, route in enumerate(stops(state)):
+        for a in range(len(route)):
+            for b in range(a + 2, len(route) + 1):
+                new = route[:a] + route[a:b][::-1] + route[b:]
+                if in_order(new):
+                    yield ((r, tuple(new)),)
+
+
+BRUTE_FORCE: dict[str, Neighbors] = {
+    "relocate": relocate_neighbors,
+    "2opt": two_opt_neighbors,
+}
 
 
 # --- properties ---------------------------------------------------------------------
