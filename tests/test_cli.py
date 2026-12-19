@@ -171,3 +171,41 @@ def test_serve_reports_bad_settings(
     monkeypatch.setenv("DISPATCHLAB_MAX_ORDERS", "lots")
     assert main(["serve"]) == EXIT_USAGE
     assert "DISPATCHLAB_MAX_ORDERS" in capsys.readouterr().err
+
+
+def test_map_writes_html(tiny_problem_path: Path, tmp_path: Path) -> None:
+    pytest.importorskip("folium")
+    solution = tmp_path / "s.json"
+    assert main(["solve", str(tiny_problem_path), "-o", str(solution)]) == EXIT_OK
+    out = tmp_path / "routes.html"
+    assert main(["map", str(tiny_problem_path), str(solution), "-o", str(out)]) == EXIT_OK
+    html = out.read_text()
+    assert "o1 pickup" in html
+    assert "leaflet" in html.lower()
+
+
+def test_map_reports_osrm_failures(
+    tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("folium")
+    solution = tmp_path / "s.json"
+    assert main(["solve", str(tiny_problem_path), "-o", str(solution)]) == EXIT_OK
+    out = tmp_path / "routes.html"
+    args = ["map", str(tiny_problem_path), str(solution), "-o", str(out)]
+    assert main([*args, "--osrm-url", "http://127.0.0.1:9"]) == EXIT_OK
+    assert "OSRM could not route 1 route(s)" in capsys.readouterr().err
+    assert out.exists()
+
+
+def test_map_without_the_viz_extra(
+    tiny_problem_path: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setitem(sys.modules, "folium", None)
+    for name in ("dispatchlab.viz", "dispatchlab.viz.maps", "dispatchlab.viz.osrm"):
+        monkeypatch.delitem(sys.modules, name, raising=False)
+    args = ["map", str(tiny_problem_path), str(tmp_path / "s.json"), "-o", "x.html"]
+    assert main(args) == EXIT_USAGE
+    assert "pip install 'dispatchlab[viz]'" in capsys.readouterr().err

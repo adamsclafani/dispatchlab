@@ -1,8 +1,9 @@
-"""Command-line interface: ``solve``, ``check``, ``simulate``, ``serve`` and the benchmark
-commands."""
+"""Command-line interface: ``solve``, ``check``, ``simulate``, ``map``, ``serve`` and the
+benchmark commands."""
 
 import argparse
 import json
+import os
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -118,6 +119,27 @@ def build_parser() -> argparse.ArgumentParser:
     sim.add_argument("--metrics", type=Path, help="write the metrics here (JSON)")
     sim.add_argument("--solution", type=Path, help="write the stops served here (JSON)")
 
+    fmap = commands.add_parser(
+        "map",
+        parents=[matrix],
+        help="draw routes on a map",
+        description="Draw a solution as an interactive HTML map (needs the viz extra). "
+        "Works for the stops served in a simulation too (simulate --solution).",
+    )
+    fmap.add_argument("problem", type=Path, help="problem JSON file")
+    fmap.add_argument("solution", type=Path, help="solution JSON file")
+    fmap.add_argument("-o", "--out", type=Path, required=True, help="HTML file to write")
+    fmap.add_argument(
+        "--osrm-url",
+        default=os.environ.get("DISPATCHLAB_OSRM_URL") or None,
+        help="OSRM server for road geometry, e.g. http://localhost:5000 "
+        "(default: $DISPATCHLAB_OSRM_URL; straight lines without it)",
+    )
+    fmap.add_argument(
+        "--tiles",
+        help="background tiles: a folium tile name or a URL template with {z}/{x}/{y}",
+    )
+
     serve = commands.add_parser(
         "serve",
         help="run the REST API",
@@ -132,6 +154,7 @@ def build_parser() -> argparse.ArgumentParser:
     solve.set_defaults(handler=_solve)
     check.set_defaults(handler=_check)
     sim.set_defaults(handler=_simulate)
+    fmap.set_defaults(handler=_map)
     serve.set_defaults(handler=_serve)
     add_bench_commands(commands)
     return parser
@@ -216,6 +239,29 @@ def _simulate(args: argparse.Namespace) -> int:
     if args.solution is not None:
         args.solution.write_text(result.executed.model_dump_json(indent=2) + "\n")
         print(f"Stops served written to {args.solution}")
+    return EXIT_OK
+
+
+def _map(args: argparse.Namespace) -> int:
+    try:
+        from dispatchlab.viz import maps  # noqa: PLC0415
+        from dispatchlab.viz.osrm import OsrmGeometry  # noqa: PLC0415
+    except ImportError as exc:
+        raise MissingDependencyError(
+            f"map needs the optional dependencies: pip install 'dispatchlab[viz]' ({exc})"
+        ) from exc
+    problem = Problem.from_json_file(args.problem)
+    solution = Solution.model_validate_json(args.solution.read_bytes())
+    instance = Instance.build(problem, _provider(args, problem))
+    geometry = OsrmGeometry(args.osrm_url) if args.osrm_url else None
+    fmap = maps.route_map(instance, solution, geometry=geometry, tiles=args.tiles or maps.TILES)
+    fmap.save(str(args.out))
+    print(f"Map written to {args.out}")
+    if geometry is not None and geometry.failures:
+        print(
+            f"OSRM could not route {geometry.failures} route(s); they are drawn as straight lines",
+            file=sys.stderr,
+        )
     return EXIT_OK
 
 
