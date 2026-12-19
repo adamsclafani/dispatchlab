@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 import typing
 from collections.abc import Iterator
 from pathlib import Path
@@ -251,3 +252,86 @@ def test_slow_solve_times_out(tiny: Json, blocking: threading.Event) -> None:
         assert "POST /jobs" in response.json()["detail"]
         # The server keeps answering while the abandoned solve runs.
         assert client.get("/health").status_code == 200
+
+
+def wait_for_job(client: TestClient, job_id: str) -> Json:
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        job: Json = client.get(f"/jobs/{job_id}").json()
+        if job["status"] in ("done", "failed"):
+            return job
+        time.sleep(0.01)
+    raise AssertionError(f"job {job_id} did not finish")
+
+
+def test_job_runs_in_the_background(tiny: Json) -> None:
+    # Jobs accept time limits that POST /solve refuses.
+    request = {"problem": tiny, "solver": "greedy", "time_limit": 20}
+    with make_client(max_time_limit=10) as client:
+        response = client.post("/jobs", json=request)
+        assert response.status_code == 202
+        job = response.json()
+        assert job["status"] in ("queued", "running", "done")
+        assert response.headers["location"] == f"/jobs/{job['id']}"
+
+        done = wait_for_job(client, job["id"])
+    assert done["status"] == "done"
+    assert done["error"] is None
+    assert done["result"]["report"]["feasible"] is True
+    assert done["result"]["time_limit"] == 20
+    assert done["submitted_at"] <= done["started_at"] <= done["finished_at"]
+
+
+def test_job_time_limit_has_its_own_maximum(tiny: Json) -> None:
+    with make_client(max_job_time_limit=60) as client:
+        response = client.post("/jobs", json={"problem": tiny, "time_limit": 61})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["msg"] == "61 s is above this server's maximum of 60 s"
+
+
+def test_unknown_job(client: TestClient) -> None:
+    response = client.get("/jobs/nope")
+    assert response.status_code == 404
+
+
+def test_too_many_active_jobs(tiny: Json, blocking: threading.Event) -> None:
+    request = {"problem": tiny, "solver": "greedy"}
+    with make_client(max_active_jobs=1) as client:
+        first = client.post("/jobs", json=request).json()
+        response = client.post("/jobs", json=request)
+        assert response.status_code == 429
+        assert "1 jobs are already queued or running" in response.json()["detail"]
+
+        blocking.set()
+        assert wait_for_job(client, first["id"])["status"] == "done"
+        assert client.post("/jobs", json=request).status_code == 202
+
+
+class FailingSolver:
+    name = "failing"
+
+    def solve(
+        self, instance: Instance, *, seed: int = 0, time_limit: float | None = None
+    ) -> Solution:
+        raise RuntimeError("out of ideas")
+
+
+def test_failed_job_reports_the_error(tiny: Json, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(SOLVERS, "greedy", FailingSolver)
+    with make_client() as client:
+        job = client.post("/jobs", json={"problem": tiny, "solver": "greedy"}).json()
+        done = wait_for_job(client, job["id"])
+    assert done["status"] == "failed"
+    assert done["error"] == "out of ideas"
+    assert done["result"] is None
+
+
+def test_old_finished_jobs_are_dropped(tiny: Json) -> None:
+    request = {"problem": tiny, "solver": "greedy"}
+    with make_client(keep_finished_jobs=1) as client:
+        first = client.post("/jobs", json=request).json()["id"]
+        wait_for_job(client, first)
+        second = client.post("/jobs", json=request).json()["id"]
+        wait_for_job(client, second)
+        assert client.get(f"/jobs/{first}").status_code == 404
+        assert client.get(f"/jobs/{second}").status_code == 200

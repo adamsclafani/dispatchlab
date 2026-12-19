@@ -7,18 +7,20 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from dispatchlab import __version__
 from dispatchlab.api import service
+from dispatchlab.api.jobs import JobStore, QueueFullError
 from dispatchlab.api.schemas import (
     CheckRequest,
     ErrorItem,
     ErrorResponse,
     Health,
+    JobInfo,
     Limits,
     SolveRequest,
     SolveResponse,
@@ -48,11 +50,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Solver threads cannot be interrupted: a request that times out leaves its solve
     # running until the solver's own time limit, which the server caps.
     solve_pool = ThreadPoolExecutor(settings.solve_workers, thread_name_prefix="solve")
+    jobs = JobStore(settings.job_workers, settings.max_active_jobs, settings.keep_finished_jobs)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         solve_pool.shutdown(wait=False, cancel_futures=True)
+        jobs.shutdown()
 
     app = FastAPI(
         title="dispatchlab",
@@ -126,6 +130,41 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"the solve did not finish within {settings.solve_timeout:g} s; "
                 "submit long solves to POST /jobs",
             ) from None
+
+    @app.post(
+        "/jobs",
+        tags=["jobs"],
+        status_code=202,
+        responses={
+            **INVALID,
+            429: {"model": ErrorResponse, "description": "Too many jobs are active"},
+        },
+    )
+    def submit_job(request: SolveRequest, response: Response) -> JobInfo:
+        """Start a solve in the background; poll `GET /jobs/{id}` for the result.
+
+        Takes the same body as `POST /solve` and allows longer time limits. Jobs are
+        kept in memory and lost when the server restarts.
+        """
+        time_limit = service.solve_time_limit(request, settings, job=True)
+        try:
+            job = jobs.submit(lambda: _solve(request, time_limit))
+        except QueueFullError as exc:
+            raise HTTPException(429, str(exc)) from None
+        response.headers["Location"] = f"/jobs/{job.id}"
+        return job
+
+    @app.get(
+        "/jobs/{job_id}",
+        tags=["jobs"],
+        responses={404: {"model": ErrorResponse, "description": "No such job"}},
+    )
+    def get_job(job_id: str) -> JobInfo:
+        """A job's status, and its result once it is done."""
+        job = jobs.get(job_id)
+        if job is None:
+            raise HTTPException(404, f"no job {job_id!r}; finished jobs are kept for a while")
+        return job
 
     return app
 
