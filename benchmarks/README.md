@@ -9,6 +9,7 @@ committed; instance files are downloaded or generated and are not.
 | --- | --- | --- |
 | `li-lim-100` ... `li-lim-1000` | Li & Lim PDPTW benchmark, via [SINTEF](https://www.sintef.no/projectweb/top/pdptw/li-lim-benchmark/) | 56 or 60 instances per size, 50 to 529 orders |
 | `city-60` | `dispatchlab generate`, seeds 1 to 10 | 10 instances, 60 orders, 10 drivers |
+| `city-60-dynamic` | `dispatchlab generate --dynamic-share 0.5`, seeds 1 to 10 | as `city-60`, with half the orders released during the day |
 
 Best known solutions for the 100-task set ship with dispatchlab
 (`src/dispatchlab/bench/data/li_lim_100_bks.csv`). Li & Lim results are ranked by
@@ -43,6 +44,18 @@ for set in li-lim-100 city-60; do
       --seeds 3 --jobs 6 --time-limit 30 \
       --out benchmarks/results --name $set-alns
 done
+```
+
+Policy comparison for the simulator (about an hour with 6 jobs):
+
+```bash
+uv run dispatchlab generate --orders 60 --drivers 10 --dynamic-share 0.5 --seed 1 \
+    --count 10 --out-dir benchmarks/instances/city-60-dynamic
+uv run dispatchlab bench simulate benchmarks/instances/city-60-dynamic \
+    --policy insert --policy periodic:30m --policy periodic:10m --policy arrival \
+    --policy periodic:10m,arrival --delays none --delays 0.2:0.05 \
+    --seeds 3 --iterations 300 --jobs 6 \
+    --out benchmarks/results --name city-60-dynamic-policies
 ```
 
 `--seeds N` runs every solver that uses a seed (ALNS) with seeds 0 to N-1 and reports
@@ -97,3 +110,20 @@ with every seed. `alns` minimizes distance only: it is slightly shorter than the
 known solutions on average because it uses more vehicles. On the city instances the
 OR-Tools results are hurt by a mismatch in how breaks are scheduled. See
 [docs/alns.md](../docs/alns.md) for the full comparison and its caveats.
+
+### Simulated days
+
+[city-60-dynamic-policies](results/city-60-dynamic-policies.md): five re-optimization
+policies, 30 days each (10 scenarios, seeds 0 to 2), without and with travel-time
+delays. Means per day:
+
+| Policy | Distance, no delays | vs insert | On time, with delays | Lateness, with delays | Decision time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| insert | 461.9 km | - | 79.3% | 260 min | 1.6 s |
+| periodic:30m | 391.9 km | -15.0% | 84.4% | 147 min | 15 s |
+| periodic:10m | 378.6 km | -17.9% | 84.5% | 141 min | 45 s |
+| arrival | 371.5 km | -19.3% | 82.0% | 187 min | 41 s |
+| periodic:10m,arrival | 367.6 km | -20.2% | 83.1% | 167 min | 84 s |
+
+What these mean, and how consistent the differences are from day to day, is discussed
+in [docs/simulation.md](../docs/simulation.md#results).

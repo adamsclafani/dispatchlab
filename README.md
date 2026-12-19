@@ -12,8 +12,8 @@ and it ships with a simulator that replays a full day of dynamically arriving or
 delays and re-optimization.
 
 > Status: early development. The core models, feasibility checker, travel matrices,
-> greedy and local search solvers, CLI and benchmark tooling work today. See the [roadmap](#roadmap) for
-> what is coming.
+> greedy, local search and ALNS solvers, the simulator, CLI and benchmark tooling work
+> today. See the [roadmap](#roadmap) for what is coming.
 
 ## What it handles
 
@@ -34,8 +34,8 @@ A solution is feasible only if it respects all of the following:
 | Distance/time matrix | Haversine and planar Euclidean providers, on-disk caching; OSRM road-network provider planned (#9) | M1, M2 |
 | Solvers | Greedy insertion baseline, local search (pair relocate, pair swap, 2-opt, cross-exchange, stop relocate), ALNS as the main solver, Google OR-Tools adapter as a reference | M1, M3, M4 |
 | Benchmarks | Li & Lim PDPTW loader and downloads, a synthetic city generator, solver comparison reports | M2 |
-| Simulator | Event-driven replay of a day with dynamic arrivals, delays and re-optimization | M5 |
-| Interfaces | `dispatchlab solve orders.json` CLI and a FastAPI REST API | M1, M6 |
+| Simulator | Event-driven replay of a day with dynamic arrivals, seeded delays and ALNS re-optimization policies; JSON Lines event log and metrics | M5 |
+| Interfaces | `dispatchlab solve`, `check` and `simulate` CLI, and a FastAPI REST API | M1, M5, M6 |
 | Visualization | Route maps rendered to HTML with folium | M6 |
 
 ## Quick start
@@ -87,6 +87,20 @@ Travel times default to straight-line distance times a detour factor of 1.3 at
 ALNS and OR-Tools search until `--time-limit` (default 10 s for OR-Tools; ALNS stops
 after 1000 iterations without improvement).
 
+`simulate` replays a day in which orders arrive over time and travel times vary, and
+re-plans with ALNS under a policy such as `periodic:10m` (every 10 minutes) or
+`arrival` (whenever orders arrive):
+
+```bash
+uv run dispatchlab generate --orders 60 --drivers 10 --dynamic-share 0.5 -o day.json
+uv run dispatchlab simulate day.json --policy periodic:10m --seed 7 \
+    --spread 0.2 --incident-rate 0.05 --log day.jsonl
+```
+
+It prints on-time rate, lateness, distance and decision time, and writes every event as
+JSON Lines. The same scenario, policy and seed always give the same log. How it works
+and how it is tested is in [docs/simulation.md](docs/simulation.md).
+
 ## Benchmarks
 
 dispatchlab reads the Li & Lim PDPTW benchmark and generates realistic synthetic city
@@ -110,6 +124,13 @@ With 30 s per instance, ALNS (`alns-vehicles`) matches the best known vehicle co
 51 of 56 instances and the best known solution exactly on 46, needing 407 vehicles in
 all. OR-Tools with the same limit needs 431 and matches 15. The design, tuning, full
 comparison and the cases where ALNS is weaker are in [docs/alns.md](docs/alns.md).
+
+In simulated days where half the orders arrive during the day, re-planning with ALNS
+drives 15% to 21% less than only inserting new orders into the morning plan, on every
+one of 30 days. With travel-time delays, re-planning every 10 minutes also cuts total
+lateness from 260 to 141 minutes per day on average, and re-planning every 30 minutes
+does about as well for a third of the computing. The comparison is in
+[docs/simulation.md](docs/simulation.md#results).
 
 ## The problem format
 
@@ -212,7 +233,7 @@ Each milestone is tracked as a GitHub issue.
 | M2 | Week 4 | Li & Lim loader, synthetic generator, scoring report | Done |
 | M3 | Weeks 5-6 | Local search operators with property-based tests | Done |
 | M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Done |
-| M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Planned |
+| M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Done |
 | M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Planned |
 
 ## License
