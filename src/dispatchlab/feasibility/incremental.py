@@ -15,7 +15,8 @@ from position ``k``. Checking a splice costs time proportional to the new nodes 
 
 Precedence is not checked here: the caller (a solver move) keeps each pickup before its
 delivery on the same route. Everything else the scheduler checks (time windows,
-capacity, breaks and the shift end) is checked, and the result agrees with
+capacity, breaks, the shift end and orders pinned to a driver) is checked, and the
+result agrees with
 :class:`~dispatchlab.feasibility.schedule.RouteEvaluator` (see the property tests).
 """
 
@@ -51,6 +52,10 @@ class IncrementalEvaluator:
         self.volume = list(idx.volume)
         self.n_drivers = idx.n_drivers
         self.end_limit = 2 * idx.n_drivers
+        self.pinned: list[int] | None = (
+            list(idx.pinned) if any(pin >= 0 for pin in idx.pinned) else None
+        )
+        """Driver position each node is pinned to (-1: any), or ``None`` if none is."""
         drivers: list[_DriverData] = []
         for drv in idx.problem.drivers:
             cap = idx.problem.vehicle(drv.vehicle_id).capacity
@@ -77,6 +82,11 @@ class IncrementalEvaluator:
     def is_end(self, node: int) -> bool:
         return self.n_drivers <= node < 2 * self.n_drivers
 
+    def allowed(self, driver: int, nodes: Sequence[int]) -> bool:
+        """Whether ``driver`` may serve every node, given the orders pinned to drivers."""
+        pinned = self.pinned
+        return pinned is None or all(pinned[n] in (-1, driver) for n in nodes)
+
 
 class RouteState:
     """Cached schedule of one feasible route. Positions index ``path``, depots included.
@@ -101,6 +111,11 @@ class RouteState:
         self.ev = ev
         self.driver = driver
         drv = ev.drivers[driver]
+        if not ev.allowed(driver, route):
+            raise ValueError(
+                f"route for driver {driver} is infeasible: it serves an order pinned to "
+                "another driver"
+            )
         path = [driver, *route, ev.n_drivers + driver]
         self.path: tuple[int, ...] = tuple(path)
         n = len(path)
@@ -177,6 +192,8 @@ class RouteState:
         ev, path = self.ev, self.path
         if i == 0 and k == len(path) - 1 and not middle:
             return True  # an empty route is not driven, so it is always feasible
+        if ev.pinned is not None and not ev.allowed(self.driver, middle):
+            return False
         drv = ev.drivers[self.driver]
         t, b = self.depart[i], self.breaks_taken[i]
         w, v = self.load_weight[i], self.load_volume[i]
@@ -226,6 +243,8 @@ class RouteState:
         Only insertions with ``delta < max_delta`` are checked and yielded. All
         insertions of an order cost O(L^2) steps in total for a route of L stops.
         """
+        if not self._may_serve(pickup):
+            return iter(())
         return self._insertions(pickup, delivery, [max_delta])
 
     def best_pair_insertion(
@@ -236,11 +255,17 @@ class RouteState:
         Ties go to the smallest ``(i, j)``. Cheaper than taking the minimum of
         :meth:`pair_insertions` because the bound tightens as better insertions appear.
         """
+        if not self._may_serve(pickup):
+            return None
         bound = [max_delta]
         best = None
         for best in self._insertions(pickup, delivery, bound):
             bound[0] = best[0]
         return best
+
+    def _may_serve(self, node: int) -> bool:
+        pinned = self.ev.pinned
+        return pinned is None or pinned[node] in (-1, self.driver)
 
     def pair_insertion_lower_bound(self, pickup: int, delivery: int) -> float:
         """A lower bound on the delta of any insertion of the order, feasible or not.

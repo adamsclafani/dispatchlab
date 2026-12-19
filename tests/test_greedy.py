@@ -78,7 +78,7 @@ def test_registry() -> None:
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(random_instances())
+@given(random_instances(pinned=True))
 def test_greedy_solutions_always_pass_the_checker(instance: Instance) -> None:
     sol = GreedyInsertion().solve(instance)
     report = check_solution(instance, sol)

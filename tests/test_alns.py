@@ -20,7 +20,7 @@ PROPERTY = settings(max_examples=60, deadline=None, suppress_health_check=[Healt
 
 instances = st.one_of(
     random_instances(max_orders=8, max_drivers=3),
-    random_instances(max_orders=8, min_drivers=2, max_drivers=3, loose=True),
+    random_instances(max_orders=8, min_drivers=2, max_drivers=3, loose=True, pinned=True),
 )
 
 

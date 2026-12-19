@@ -41,6 +41,10 @@ class Problem(DomainModel):
             errors.append(f"drivers reference unknown vehicles: {unknown}")
         if shared := _repeated(d.vehicle_id for d in self.drivers):
             errors.append(f"vehicles assigned to more than one driver: {shared}")
+        driver_ids = {d.id for d in self.drivers}
+        pinned = {o.driver_id for o in self.orders if o.driver_id is not None}
+        if unknown := sorted(pinned - driver_ids):
+            errors.append(f"orders pinned to unknown drivers: {unknown}")
         if len({type(loc) for loc in self.locations()}) > 1:
             errors.append("problem mixes lat/lon and x/y locations; use one kind throughout")
 

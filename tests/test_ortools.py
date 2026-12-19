@@ -48,7 +48,7 @@ def test_vehicles_first_uses_one_vehicle_where_two_are_shorter() -> None:
 
 
 @settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(instance=random_instances(max_orders=6, max_drivers=3))
+@given(instance=random_instances(max_orders=6, max_drivers=3, pinned=True))
 def test_solutions_always_pass_the_checker(instance: Instance) -> None:
     solver = OrTools(time_limit=0.1)
     solution = solver.solve(instance)

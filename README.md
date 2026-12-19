@@ -161,7 +161,9 @@ print(report.is_feasible, report.cost)
 
 Times are seconds from the start of the planning horizon. Locations can also be planar
 `{"x": ..., "y": ...}` points, as in academic benchmarks. Units and modeling rules are
-documented in [docs/conventions.md](docs/conventions.md).
+documented in [docs/conventions.md](docs/conventions.md). Optional order fields not
+shown above: `release_time` (when the order becomes known, for simulation) and
+`driver_id` (the only driver allowed to serve it).
 
 ## Development
 

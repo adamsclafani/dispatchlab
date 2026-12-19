@@ -240,6 +240,9 @@ class _Model:
             cp.Add(self.time.CumulVar(p) <= self.time.CumulVar(d))
             routing.AddDisjunction([p], penalty)
             routing.AddDisjunction([d], penalty)
+            if (pin := idx.pinned[idx.pickup(o)]) >= 0:
+                # -1 leaves the order unperformed; the delivery follows the pickup's vehicle.
+                routing.VehicleVar(p).SetValues([-1, pin])
             if o in self.impossible:
                 cp.Add(routing.ActiveVar(p) == 0)
 

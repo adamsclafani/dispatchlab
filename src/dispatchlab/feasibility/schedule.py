@@ -18,6 +18,9 @@ Schedule rules:
   Breaks still pending when the driver reaches the end depot are not required: the
   shift is over.
 * Arriving at the end depot after ``shift.end`` is a ``SHIFT_END`` violation.
+* Serving an order pinned to another driver (``Order.driver_id``) is a ``WRONG_DRIVER``
+  violation, reported once per order: at its pickup, or at its delivery if the pickup
+  is not on the route.
 """
 
 from collections.abc import Sequence
@@ -196,6 +199,16 @@ class _RouteRun:
                 ViolationKind.PRECEDENCE,
                 f"{order_id} is delivered (stop {k + 1}) before it is picked up "
                 f"(stop {self.position[node ^ 1] + 1})",
+                order_id=order_id,
+                stop_index=k,
+            )
+        pin = idx.pinned[node]
+        if pin not in (-1, self.driver) and (
+            idx.kind[node] is NodeKind.PICKUP or (node ^ 1) not in self.position
+        ):
+            self.violate(
+                ViolationKind.WRONG_DRIVER,
+                f"serves {order_id}, which only {idx.problem.drivers[pin].id} may serve",
                 order_id=order_id,
                 stop_index=k,
             )

@@ -26,7 +26,10 @@ def crossing_instance() -> Instance:
 
 @pytest.mark.parametrize("mode", list(Mode))
 @PROPERTY
-@given(instance=random_instances(max_orders=8, max_drivers=3, loose=True) | random_instances())
+@given(
+    instance=random_instances(max_orders=8, max_drivers=3, loose=True, pinned=True)
+    | random_instances()
+)
 def test_never_worse_than_greedy_and_always_feasible(mode: Mode, instance: Instance) -> None:
     greedy = GreedyInsertion().solve(instance)
     improved = LocalSearch(mode=mode).solve(instance)

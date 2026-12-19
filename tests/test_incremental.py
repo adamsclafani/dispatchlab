@@ -65,7 +65,9 @@ def as_splice(
 
 
 @PROPERTY
-@given(random_instances(max_orders=9, max_drivers=2), st.randoms(use_true_random=False))
+@given(
+    random_instances(max_orders=9, max_drivers=2, pinned=True), st.randoms(use_true_random=False)
+)
 def test_splice_agrees_with_the_full_evaluator(instance: Instance, rnd: random.Random) -> None:
     full = RouteEvaluator(instance)
     fast = IncrementalEvaluator(instance)
@@ -83,7 +85,9 @@ def test_splice_agrees_with_the_full_evaluator(instance: Instance, rnd: random.R
 
 
 @PROPERTY
-@given(random_instances(max_orders=9, max_drivers=2), st.randoms(use_true_random=False))
+@given(
+    random_instances(max_orders=9, max_drivers=2, pinned=True), st.randoms(use_true_random=False)
+)
 def test_route_state_accepts_exactly_the_feasible_routes(
     instance: Instance, rnd: random.Random
 ) -> None:
@@ -105,7 +109,7 @@ def test_route_state_accepts_exactly_the_feasible_routes(
 
 
 @PROPERTY
-@given(random_instances(max_orders=9, max_drivers=2))
+@given(random_instances(max_orders=9, max_drivers=2, pinned=True))
 def test_pair_insertions_are_exactly_the_feasible_ones(instance: Instance) -> None:
     idx = instance.nodes
     full = RouteEvaluator(instance)
@@ -197,3 +201,24 @@ def test_join_respects_the_exact_latest_arrival(delay: float, feasible: bool) ->
     p2, d2 = idx.pickup(1), idx.delivery(1)
     assert state.splice_feasible(0, [p2, d2], 1) is feasible
     assert RouteEvaluator(inst).is_feasible(0, [p2, d2, *route]) is feasible
+
+
+def test_pinned_orders_only_fit_their_driver() -> None:
+    inst = line_instance(
+        [order("o1", 0.1, 0.2, driver_id="d2"), order("o2", 0.3, 0.4)],
+        [driver("d1"), driver("d2")],
+    )
+    ev = IncrementalEvaluator(inst)
+    p, d = inst.nodes.pickup(0), inst.nodes.delivery(0)
+    d1, d2 = ev.route(0, []), ev.route(1, [])
+    assert list(d1.pair_insertions(p, d)) == []
+    assert d1.best_pair_insertion(p, d) is None
+    assert not d1.splice_feasible(0, [p, d], 1)
+    assert d2.splice_feasible(0, [p, d], 1)
+    assert len(list(d2.pair_insertions(p, d))) == 1
+    with pytest.raises(ValueError, match="pinned to another driver"):
+        ev.route(0, [p, d])
+
+
+def test_unpinned_instances_skip_the_pin_check() -> None:
+    assert IncrementalEvaluator(line_instance([order("o1", 0.1, 0.2)])).pinned is None

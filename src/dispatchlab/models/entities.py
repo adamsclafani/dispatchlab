@@ -27,6 +27,9 @@ class Order(DomainModel):
     load: Load = Load()
     release_time: Seconds = 0.0
     """When the order becomes known to the dispatcher. 0 for orders known up front."""
+    driver_id: Identifier | None = None
+    """The only driver allowed to serve this order, or ``None`` for any driver. The
+    simulator pins orders that are already on board to their driver."""
 
     @model_validator(mode="after")
     def _check_windows(self) -> Self:
