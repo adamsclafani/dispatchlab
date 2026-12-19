@@ -222,6 +222,7 @@ class Simulator:
             self._check_plan(self.drivers[k], plan)
         for k, plan in decision.plans.items():
             self.drivers[k].plan = list(plan)
+        self._check_accepted()
         if decision.info is not None:
             routes = {
                 self.nodes.problem.drivers[d.index].id: [self.nodes.describe(n) for n in d.plan]
@@ -268,6 +269,22 @@ class Simulator:
                 carried.discard(idx.order[node])
         if carried:
             raise RuntimeError(f"plan for {who} leaves orders on board: {sorted(carried)}")
+
+    def _check_accepted(self) -> None:
+        """Refuse a decision that leaves an accepted order out of every plan."""
+        idx = self.nodes
+        kept: set[int] = set()
+        for drv in self.drivers:
+            kept.update(idx.order[n] for n in drv.plan)
+            kept.update(self.commitment(drv.index).on_board)
+            if drv.status is not Status.IDLE and idx.order[drv.node] >= 0:
+                kept.add(idx.order[drv.node])
+        delivered = {
+            idx.order[n] for d in self.drivers for n in d.served if idx.kind[n] is NodeKind.DELIVERY
+        }
+        if dropped := sorted(self.accepted - delivered - kept):
+            names = [idx.problem.orders[o].id for o in dropped]
+            raise RuntimeError(f"accepted orders left out of every plan: {names}")
 
     # --- driver state machine -----------------------------------------------------
 

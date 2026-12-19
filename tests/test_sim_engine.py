@@ -6,7 +6,7 @@ from hypothesis import HealthCheck, given, settings
 
 from dispatchlab.feasibility import RouteEvaluator
 from dispatchlab.instance import Instance
-from dispatchlab.models import Problem
+from dispatchlab.models import Problem, Solution
 from dispatchlab.sim.engine import Decision, FixedPlan, Simulator
 from dispatchlab.sim.scenario import DelayModel
 from dispatchlab.solvers import GreedyInsertion
@@ -36,18 +36,17 @@ def run_fixed(instance: Instance, delays: DelayModel | None = None, seed: int = 
     return sim
 
 
-@PROPERTY
-@given(random_instances(max_orders=8, max_drivers=3))
-def test_without_delays_a_plan_runs_exactly_as_scheduled(instance: Instance) -> None:
-    instance = released_at_zero(instance)
-    sim = run_fixed(instance)
-    plan = GreedyInsertion().solve(instance)
+def assert_runs_as_scheduled(sim: Simulator, plan: Solution) -> None:
+    """The simulation served ``plan`` exactly at the times the scheduler gives."""
+    instance = sim.instance
     assert sim.executed() == plan
     evaluator = RouteEvaluator(instance)
     idx = instance.nodes
+    distance = 0.0
     for route in plan.routes:
         k = idx.driver_pos[route.driver_id]
         schedule = evaluator.evaluate(k, [idx.node_for(s) for s in route.stops])
+        distance += schedule.distance
         arrivals = events(sim.log, route.driver_id, "arrive")
         assert [e["t"] for e in arrivals] == pytest.approx(
             [v.arrival for v in schedule.visits] + [schedule.end_arrival]
@@ -58,10 +57,14 @@ def test_without_delays_a_plan_runs_exactly_as_scheduled(instance: Instance) -> 
         breaks = events(sim.log, route.driver_id, "break")
         assert [e["t"] for e in breaks] == pytest.approx([b.start for b in schedule.breaks])
         assert all(e["late"] == 0 for e in starts + breaks)
-    assert sim.distance == pytest.approx(sum(
-        evaluator.evaluate(idx.driver_pos[r.driver_id], [idx.node_for(s) for s in r.stops]).distance
-        for r in plan.routes
-    ))  # fmt: skip
+    assert sim.distance == pytest.approx(distance)
+
+
+@PROPERTY
+@given(random_instances(max_orders=8, max_drivers=3))
+def test_without_delays_a_plan_runs_exactly_as_scheduled(instance: Instance) -> None:
+    instance = released_at_zero(instance)
+    assert_runs_as_scheduled(run_fixed(instance), GreedyInsertion().solve(instance))
 
 
 @PROPERTY
