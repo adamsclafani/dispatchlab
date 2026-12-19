@@ -133,7 +133,9 @@ def test_body_size_limit(tiny: Json) -> None:
 
 def test_openapi_schema_comes_from_the_models(client: TestClient) -> None:
     schema = client.get("/openapi.json").json()
-    assert {"/health", "/version", "/check"} <= set(schema["paths"])
+    assert {"/health", "/version", "/check", "/solve", "/jobs", "/jobs/{job_id}", "/map"} <= set(
+        schema["paths"]
+    )
     models = schema["components"]["schemas"]
     assert {"Problem", "Solution", "ReportSummary", "ValidationErrorResponse"} <= set(models)
     responses = schema["paths"]["/check"]["post"]["responses"]
@@ -335,3 +337,31 @@ def test_old_finished_jobs_are_dropped(tiny: Json) -> None:
         wait_for_job(client, second)
         assert client.get(f"/jobs/{first}").status_code == 404
         assert client.get(f"/jobs/{second}").status_code == 200
+
+
+def test_map_returns_html(client: TestClient, tiny: Json) -> None:
+    pytest.importorskip("folium")
+    response = client.post("/map", json={"problem": tiny, "solution": hand_solution(tiny)})
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/html")
+    assert "o3 delivery" in response.text
+    assert client.get("/version").json()["maps"] is True
+
+
+def test_map_with_unreachable_osrm_draws_straight_lines(tiny: Json) -> None:
+    pytest.importorskip("folium")
+    with make_client(osrm_url="http://127.0.0.1:9") as client:
+        assert client.get("/version").json()["osrm"] is True
+        response = client.post("/map", json={"problem": tiny, "solution": hand_solution(tiny)})
+    assert response.status_code == 200
+    assert "o1 pickup" in response.text
+
+
+def test_map_without_the_viz_extra(
+    client: TestClient, tiny: Json, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("dispatchlab.api.service.maps_available", lambda: False)
+    response = client.post("/map", json={"problem": tiny, "solution": {}})
+    assert response.status_code == 501
+    assert "viz extra" in response.json()["detail"]
+    assert client.get("/version").json()["maps"] is False

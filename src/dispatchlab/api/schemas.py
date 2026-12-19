@@ -31,6 +31,12 @@ class CheckRequest(DomainModel):
     travel: TravelOptions = TravelOptions()
 
 
+class MapRequest(DomainModel):
+    problem: Problem
+    solution: Solution
+    travel: TravelOptions = TravelOptions()
+
+
 class SolveRequest(DomainModel):
     problem: Problem
     solver: SolverName = "alns"
@@ -75,6 +81,10 @@ class VersionInfo(DomainModel):
     python: str
     solvers: tuple[SolverInfo, ...]
     limits: Limits
+    maps: bool
+    """Whether ``POST /map`` is available (the server has the ``viz`` extra)."""
+    osrm: bool
+    """Whether maps follow the roads through an OSRM server."""
 
 
 class JobStatus(StrEnum):
@@ -110,6 +120,6 @@ class ValidationErrorResponse(DomainModel):
 
 
 class ErrorResponse(DomainModel):
-    """The body of other error responses, such as 404, 413, 429 and 504."""
+    """The body of other error responses, such as 404, 413, 429, 501 and 504."""
 
     detail: str

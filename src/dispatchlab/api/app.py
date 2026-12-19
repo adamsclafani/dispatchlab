@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from dispatchlab import __version__
@@ -22,6 +22,7 @@ from dispatchlab.api.schemas import (
     Health,
     JobInfo,
     Limits,
+    MapRequest,
     SolveRequest,
     SolveResponse,
     SolverInfo,
@@ -94,6 +95,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 solve_timeout=settings.solve_timeout,
                 max_job_time_limit=settings.max_job_time_limit,
             ),
+            maps=service.maps_available(),
+            osrm=settings.osrm_url is not None,
         )
 
     @app.post("/check", tags=["solve"], responses=INVALID)
@@ -130,6 +133,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 f"the solve did not finish within {settings.solve_timeout:g} s; "
                 "submit long solves to POST /jobs",
             ) from None
+
+    @app.post(
+        "/map",
+        tags=["maps"],
+        response_class=HTMLResponse,
+        responses={
+            200: {"content": {"text/html": {}}, "description": "The map as an HTML page"},
+            **INVALID,
+            501: {"model": ErrorResponse, "description": "The viz extra is not installed"},
+        },
+    )
+    async def draw_map(request: MapRequest) -> HTMLResponse:
+        """Draw a solution as an interactive map (Leaflet, rendered by folium).
+
+        Routes follow the roads when the server has an OSRM server configured
+        (`DISPATCHLAB_OSRM_URL`), and are straight lines otherwise.
+        """
+        service.check_size(request.problem, settings)
+        if not service.maps_available():
+            raise HTTPException(501, "maps need the viz extra, which this server does not have")
+        html = await run_in_threadpool(service.render_map, request, settings.osrm_url)
+        return HTMLResponse(html)
 
     @app.post(
         "/jobs",

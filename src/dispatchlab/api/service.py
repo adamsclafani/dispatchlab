@@ -1,8 +1,9 @@
 """What the endpoints do, without the HTTP layer: validate, build, solve, check."""
 
+import importlib.util
 import time
 
-from dispatchlab.api.schemas import SolveRequest, SolveResponse, TravelOptions
+from dispatchlab.api.schemas import MapRequest, SolveRequest, SolveResponse, TravelOptions
 from dispatchlab.api.settings import Settings
 from dispatchlab.feasibility import check_solution
 from dispatchlab.feasibility.export import ReportSummary, summarize
@@ -31,6 +32,10 @@ def solver_available(name: str) -> bool:
 
 def available_solvers() -> dict[str, bool]:
     return {name: solver_available(name) for name in sorted(SOLVERS)}
+
+
+def maps_available() -> bool:
+    return importlib.util.find_spec("folium") is not None
 
 
 def check_size(problem: Problem, settings: Settings) -> None:
@@ -96,3 +101,14 @@ def solve(instance: Instance, request: SolveRequest, time_limit: float) -> Solve
 
 def check(instance: Instance, solution: Solution) -> ReportSummary:
     return summarize(instance, check_solution(instance, solution))
+
+
+def render_map(request: MapRequest, osrm_url: str | None) -> str:
+    """The map as an HTML page. Needs the ``viz`` extra."""
+    from dispatchlab.viz import route_map  # noqa: PLC0415
+    from dispatchlab.viz.osrm import OsrmGeometry  # noqa: PLC0415
+
+    instance = build_instance(request.problem, request.travel)
+    geometry = OsrmGeometry(osrm_url, timeout=5) if osrm_url else None
+    html: str = route_map(instance, request.solution, geometry=geometry).get_root().render()
+    return html
