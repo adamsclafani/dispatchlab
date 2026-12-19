@@ -109,6 +109,11 @@ ignore_missing_imports = true
 module = ["dispatchlab.solvers.ortools"]
 disallow_untyped_calls = false
 
+[[tool.mypy.overrides]]
+# folium.PolyLine has no annotations.
+module = ["dispatchlab.viz.*"]
+disallow_untyped_calls = false
+
 [tool.pydantic-mypy]
 init_forbid_extra = true
 init_typed = true
