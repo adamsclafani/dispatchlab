@@ -1,0 +1,267 @@
+"""The residual problem: the work still open, as an ordinary :class:`Problem`.
+
+Each driver starts where it is next free (see :class:`~dispatchlab.sim.engine.Commitment`)
+at the time it is free, with the breaks it has not taken yet. Orders that are on board
+are kept on their driver by a *stand-in pickup*: a pickup at the driver's start, due
+exactly at its start time, with no service time, pinned to that driver
+(``Order.driver_id``). Every solver therefore treats them as already loaded. Orders not
+picked up yet keep their original data, so with nothing done yet the residual problem
+is the original one.
+
+Breaks follow the earliest-break policy as the engine applies it when the driver is
+free: a break the driver could have taken in full while idle counts as taken, and a
+break whose window has started is taken at once (late, if the window has closed). A
+driver carrying orders takes such breaks before the residual route starts, so that its
+stand-in pickups come first; for other drivers the window is moved to open at the
+route's start and the scheduler takes the break there, with the same result.
+
+Delays can make the current plan miss windows. The orders in it are accepted, so they
+must still be served: their deadlines (and the shift end, and break windows) are
+relaxed to what the current plan achieves. Solvers may then improve the plan but never
+make an accepted stop later than it already is.
+"""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+
+from dispatchlab.feasibility import BreakVisit, RouteEvaluator, ViolationKind
+from dispatchlab.feasibility.schedule import EPS
+from dispatchlab.instance import Instance
+from dispatchlab.matrix import SubsetProvider
+from dispatchlab.models import (
+    Break,
+    Driver,
+    Order,
+    Problem,
+    Route,
+    Solution,
+    Stop,
+    StopKind,
+    TimeWindow,
+)
+from dispatchlab.sim.engine import Commitment, rested
+
+MAX_RELAX_ROUNDS = 20
+
+
+@dataclass
+class _DriverStart:
+    start: float
+    breaks: list[Break]
+    shift_end: float
+
+
+@dataclass
+class Residual:
+    """A residual problem, the current plan in its terms, and the way back."""
+
+    instance: Instance
+    """Drivers are numbered as in the original problem."""
+    orders: list[int]
+    """Original order number of each residual order."""
+    standins: frozenset[int]
+    """Original orders whose residual pickup is a stand-in."""
+    plan: Solution
+    """The current plan, feasible in :attr:`instance`; new orders unassigned."""
+    relaxed: int
+    """How many deadlines, shift ends and break windows were relaxed."""
+
+    def to_plans(self, original: Instance, solution: Solution) -> dict[int, list[int]]:
+        """Each driver's stops after its committed one, as original nodes."""
+        idx = original.nodes
+        plans: dict[int, list[int]] = {k: [] for k in range(idx.n_drivers)}
+        for route in solution.routes:
+            plans[idx.driver_pos[route.driver_id]] = [
+                idx.node_for(stop)
+                for stop in route.stops
+                if not (
+                    stop.kind is StopKind.PICKUP and idx.order_pos[stop.order_id] in self.standins
+                )
+            ]
+        return plans
+
+    def original_orders(self, residual_orders: Iterable[str]) -> list[int]:
+        """Original order numbers for residual order IDs (they are the same IDs)."""
+        idx = self.instance.nodes
+        return sorted(self.orders[idx.order_pos[o]] for o in residual_orders)
+
+
+def build_residual(
+    original: Instance, commitments: Sequence[Commitment], extra: Iterable[int] = ()
+) -> Residual:
+    """The residual problem for ``commitments`` (one per driver, in driver order).
+
+    It holds the orders on board or in a plan, plus the ``extra`` orders (new or waiting
+    ones), which start out unassigned in :attr:`Residual.plan`.
+    """
+    return _Builder(original, commitments, extra).build()
+
+
+class _Builder:
+    def __init__(
+        self, original: Instance, commitments: Sequence[Commitment], extra: Iterable[int]
+    ) -> None:
+        self.original = original
+        self.idx = original.nodes
+        self.commitments = commitments
+        self.provider = SubsetProvider(self.idx.locations, original.matrix)
+        self.starts = [self._start(c) for c in commitments]
+        self.carrier = {o: c.driver for c in commitments for o in c.on_board}
+        planned = {self.idx.order[n] for c in commitments for n in c.plan}
+        self.orders = sorted(set(self.carrier) | planned | set(extra))
+        self.unplanned = set(extra) - planned - set(self.carrier)
+        self.due: dict[tuple[int, StopKind], float] = {}
+
+    def _start(self, c: Commitment) -> _DriverStart:
+        drv = self.idx.problem.drivers[c.driver]
+        pending = sorted(drv.breaks, key=lambda b: b.window.start)[c.breaks_done :]
+        s = c.free_at
+        if c.idle_since is not None:
+            while pending and rested(pending[0], c.idle_since, s):
+                pending.pop(0)
+        if c.on_board:  # take open breaks now, so the stand-in pickups come first
+            while pending and pending[0].window.start <= s:
+                s += pending.pop(0).duration
+        # The policy takes a break whose window has started at once, late if the window
+        # has closed. Moving such windows to start (and, if closed, end) at the new shift
+        # start keeps that, and keeps them inside the shift.
+        pending = [
+            b if b.window.start >= s else Break(
+                window=TimeWindow(start=s, end=max(s, b.window.end)), duration=b.duration
+            )
+            for b in pending
+        ]  # fmt: skip
+        return _DriverStart(s, pending, max(drv.shift.end, s))
+
+    def _driver(self, k: int) -> Driver:
+        drv = self.idx.problem.drivers[k]
+        start, c = self.starts[k], self.commitments[k]
+        same = (
+            c.node == self.idx.start(k)
+            and start.start == drv.shift.start
+            and start.shift_end == drv.shift.end
+            and tuple(start.breaks) == tuple(sorted(drv.breaks, key=lambda b: b.window.start))
+        )
+        if same:
+            return drv
+        return Driver(
+            id=drv.id,
+            vehicle_id=drv.vehicle_id,
+            start_location=self.idx.locations[c.node],
+            end_location=drv.return_location,
+            shift=TimeWindow(start=start.start, end=start.shift_end),
+            breaks=tuple(start.breaks),
+        )
+
+    def _order(self, o: int) -> Order:
+        order = self.idx.problem.orders[o]
+        update: dict[str, object] = {}
+        pickup_end = self.due.get((o, StopKind.PICKUP))
+        delivery_end = self.due.get((o, StopKind.DELIVERY), order.delivery_window.end)
+        if o in self.carrier:
+            k = self.carrier[o]
+            s = self.starts[k].start
+            update = {
+                "pickup": self.idx.locations[self.commitments[k].node],
+                "pickup_window": {"start": s, "end": s},
+                "pickup_service_time": 0.0,
+                "release_time": 0.0,
+                "driver_id": self.idx.problem.drivers[k].id,
+            }
+            delivery_end = max(delivery_end, s)
+        elif pickup_end is not None:
+            update["pickup_window"] = {"start": order.pickup_window.start, "end": pickup_end}
+        if delivery_end != order.delivery_window.end:
+            update["delivery_window"] = {
+                "start": order.delivery_window.start,
+                "end": delivery_end,
+            }
+        if not update:
+            return order
+        return Order.model_validate({**order.model_dump(), **update})
+
+    def _instance(self) -> Instance:
+        problem = Problem(
+            name=self.idx.problem.name,
+            orders=tuple(self._order(o) for o in self.orders),
+            vehicles=self.idx.problem.vehicles,
+            drivers=tuple(self._driver(k) for k in range(self.idx.n_drivers)),
+        )
+        return Instance.build(problem, self.provider)
+
+    def _plan(self) -> Solution:
+        problem = self.idx.problem
+        routes = []
+        for c in self.commitments:
+            standins = [
+                Stop(order_id=problem.orders[o].id, kind=StopKind.PICKUP) for o in c.on_board
+            ]
+            stops = [*standins, *(self.idx.stop_for(n) for n in c.plan)]
+            if stops:
+                routes.append(Route(driver_id=problem.drivers[c.driver].id, stops=tuple(stops)))
+        unassigned = tuple(problem.orders[o].id for o in self.orders if o in self.unplanned)
+        return Solution(routes=tuple(routes), unassigned=unassigned)
+
+    def build(self) -> Residual:
+        plan = self._plan()
+        relaxed = 0
+        for round_ in range(MAX_RELAX_ROUNDS):
+            instance = self._instance()
+            changes = self._relax(instance, plan, generous=round_ >= MAX_RELAX_ROUNDS // 2)
+            if not changes:
+                return Residual(
+                    instance=instance,
+                    orders=self.orders,
+                    standins=frozenset(self.carrier),
+                    plan=plan,
+                    relaxed=relaxed,
+                )
+            relaxed += changes
+        raise RuntimeError("could not make the current plan feasible by relaxing it")
+
+    def _relax(self, instance: Instance, plan: Solution, *, generous: bool) -> int:
+        """Relax what the current plan violates; return the number of changes.
+
+        Moving a break's window end can change when the lookahead takes it, so this runs
+        until nothing is violated. In the later rounds (``generous``), a missed break may
+        be postponed up to the shift end, which always ends the loop.
+        """
+        idx = instance.nodes
+        evaluator = RouteEvaluator(instance)
+        changes = 0
+        for route in plan.routes:
+            k = idx.driver_pos[route.driver_id]
+            schedule = evaluator.evaluate(k, [idx.node_for(s) for s in route.stops])
+            start = self.starts[k]
+            for v in schedule.violations:
+                changes += 1
+                if v.kind is ViolationKind.TIME_WINDOW:
+                    assert v.stop_index is not None
+                    stop = route.stops[v.stop_index]
+                    o = self.orders[idx.order_pos[stop.order_id]]
+                    self.due[o, stop.kind] = schedule.visits[v.stop_index].start
+                elif v.kind is ViolationKind.SHIFT_END:
+                    start.shift_end = schedule.end_arrival
+                elif v.kind is ViolationKind.BREAK_MISSED:
+                    breaks = instance.problem.drivers[k].breaks
+                    self._relax_breaks(start, breaks, schedule.breaks, generous=generous)
+                else:  # pragma: no cover - loads, order and pins are never changed
+                    raise RuntimeError(f"current plan is infeasible: {v.message}")
+        return changes
+
+    @staticmethod
+    def _relax_breaks(
+        start: _DriverStart,
+        breaks: Sequence[Break],
+        taken: Sequence[BreakVisit],
+        *,
+        generous: bool,
+    ) -> None:
+        """Move the window end of each missed break to when the plan takes it."""
+        for visit in taken:
+            brk = breaks[visit.break_index]  # numbered as in the residual driver
+            if visit.start > brk.window.end + EPS:
+                end = start.shift_end if generous else visit.start
+                start.shift_end = max(start.shift_end, end)
+                window = TimeWindow(start=brk.window.start, end=end)
+                start.breaks[start.breaks.index(brk)] = Break(window=window, duration=brk.duration)
