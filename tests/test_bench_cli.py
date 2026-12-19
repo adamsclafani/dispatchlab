@@ -119,3 +119,25 @@ def test_bench_run_over_seeds_in_parallel(
 def test_bench_run_rejects_zero_seeds(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["bench", "run", str(LILIM), "--seeds", "0"]) == 2
     assert "at least 1" in capsys.readouterr().err
+
+
+def test_bench_simulate_compares_policies(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    gen = ["generate", "--orders", "8", "--drivers", "2", "--dynamic-share", "0.5"]
+    assert main([*gen, "--count", "2", "--out-dir", str(tmp_path / "days")]) == 0
+    args = ["bench", "simulate", str(tmp_path / "days"), "--policy", "insert"]
+    args += ["--policy", "periodic:30m,arrival", "--delays", "none", "--delays", "0.2:0.1"]
+    args += ["--seeds", "2", "--iterations", "10", "--jobs", "2"]
+    args += ["--out", str(tmp_path), "--name", "sim"]
+    assert main(args) == 0
+    report = (tmp_path / "sim.md").read_text()
+    assert "### Delays: none" in report
+    assert "### Delays: spread 0.2, incidents 0.1" in report
+    assert "| periodic:30m,arrival | 4 |" in report
+    rows = list(csv.DictReader(io.StringIO((tmp_path / "sim.csv").read_text())))
+    assert len(rows) == 2 * 2 * 2 * 2  # scenarios x delays x policies x seeds
+    assert {r["policy"] for r in rows} == {"insert", "periodic:30m,arrival"}
+    capsys.readouterr()
+    assert main(["bench", "simulate", str(tmp_path / "days"), "--delays", "soon"]) == 2
+    assert "SPREAD:RATE" in capsys.readouterr().err
