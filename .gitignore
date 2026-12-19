@@ -224,3 +224,6 @@ __marimo__/
 
 # dispatchlab: downloaded benchmark instances
 benchmarks/instances/
+
+# dispatchlab: prepared OSRM data for docker compose
+osrm-data/

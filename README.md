@@ -11,9 +11,10 @@ visits their stops. It solves the Pickup and Delivery Problem with Time Windows 
 and it ships with a simulator that replays a full day of dynamically arriving orders,
 delays and re-optimization.
 
-> Status: early development. The core models, feasibility checker, travel matrices,
-> greedy, local search and ALNS solvers, the simulator, CLI and benchmark tooling work
-> today. See the [roadmap](#roadmap) for what is coming.
+> Status: v0.1.0, the first release. The core models, feasibility checker, travel
+> matrices, greedy, local search and ALNS solvers, the simulator, CLI, REST API, route
+> maps, Docker image and benchmark tooling work today. See the [roadmap](#roadmap) for
+> the open follow-ups.
 
 ## What it handles
 
@@ -35,8 +36,9 @@ A solution is feasible only if it respects all of the following:
 | Solvers | Greedy insertion baseline, local search (pair relocate, pair swap, 2-opt, cross-exchange, stop relocate), ALNS as the main solver, Google OR-Tools adapter as a reference | M1, M3, M4 |
 | Benchmarks | Li & Lim PDPTW loader and downloads, a synthetic city generator, solver comparison reports | M2 |
 | Simulator | Event-driven replay of a day with dynamic arrivals, seeded delays and ALNS re-optimization policies; JSON Lines event log and metrics | M5 |
-| Interfaces | `dispatchlab solve`, `check` and `simulate` CLI, and a FastAPI REST API | M1, M5, M6 |
-| Visualization | Route maps rendered to HTML with folium | M6 |
+| Interfaces | `dispatchlab solve`, `check`, `simulate`, `map` and `serve` CLI; FastAPI REST API with background jobs | M1, M5, M6 |
+| Visualization | Interactive route maps rendered to HTML with folium, with road geometry from OSRM | M6 |
+| Deployment | Docker image (non-root, healthcheck) and a compose file with an optional OSRM service | M6 |
 
 ## Quick start
 
@@ -100,6 +102,25 @@ uv run dispatchlab simulate day.json --policy periodic:10m --seed 7 \
 It prints on-time rate, lateness, distance and decision time, and writes every event as
 JSON Lines. The same scenario, policy and seed always give the same log. How it works
 and how it is tested is in [docs/simulation.md](docs/simulation.md).
+
+### REST API, maps and Docker
+
+```bash
+uv sync --extra api --extra viz
+uv run dispatchlab serve                    # REST API on http://127.0.0.1:8000/docs
+uv run dispatchlab map examples/tiny_problem.json solution.json -o routes.html
+
+docker build -t dispatchlab . && docker run --rm -p 8000:8000 dispatchlab
+jq '{problem: ., time_limit: 5}' examples/tiny_problem.json \
+  | curl -s localhost:8000/solve -H 'content-type: application/json' -d @-
+```
+
+The API solves and checks problems (`POST /solve`, `POST /check`), runs long solves as
+background jobs (`POST /jobs`), and draws maps (`POST /map`). Maps show each route in
+its own color with numbered stops whose popups give the planned arrival, time window
+and load; [docs/maps/tiny-routes.html](docs/maps/tiny-routes.html) is an example.
+Endpoints, limits, maps, OSRM and Docker are described in
+[docs/usage.md](docs/usage.md).
 
 ## Benchmarks
 
@@ -192,7 +213,7 @@ dispatchlab uses [uv](https://docs.astral.sh/uv/) and requires Python 3.12 or ne
 
 ```bash
 uv sync                      # create .venv and install dependencies
-uv sync --extra ortools      # also install OR-Tools, for the reference solver
+uv sync --all-extras         # also the API, maps and OR-Tools
 uv run pytest                # tests, including hypothesis property tests
 uv run ruff check .          # lint
 uv run ruff format .         # format
@@ -200,8 +221,9 @@ uv run mypy                  # strict type checking
 ```
 
 CI runs lint, formatting, mypy and the test suite on Python 3.12 and 3.13 for every
-push to `main` and every pull request, and the OR-Tools tests in a separate job with
-the extra installed. Without it they are skipped.
+push to `main` and every pull request, the OR-Tools tests in a separate job with the
+extra installed, and builds the Docker image and smoke-tests it over HTTP. Tests for an
+optional extra are skipped when it is not installed.
 
 ### Project layout
 
@@ -214,12 +236,14 @@ src/dispatchlab/
   sim/           event-driven dynamic simulator
   bench/         instance loaders, generators, reports
   api/           FastAPI service
+  viz/           route maps and OSRM road geometry
   instance.py    integer node indexing used by solvers
   cli.py         command-line entry point
 examples/        sample problems
+scripts/         Docker smoke test
 tests/           pytest and hypothesis tests
 benchmarks/      benchmark configurations and results
-docs/            design notes and conventions
+docs/            usage, design notes, conventions and a sample map
 ```
 
 ## Roadmap
@@ -234,7 +258,14 @@ Each milestone is tracked as a GitHub issue.
 | M3 | Weeks 5-6 | Local search operators with property-based tests | Done |
 | M4 | Weeks 7-9 | ALNS solver and comparison against OR-Tools | Done |
 | M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Done |
-| M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Planned |
+| M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Done |
+
+Open follow-ups: an OSRM road-network travel matrix
+([#9](https://github.com/adamsclafani/dispatchlab/issues/9)), a fleet-minimization stage
+([#14](https://github.com/adamsclafani/dispatchlab/issues/14)) and reheating
+([#15](https://github.com/adamsclafani/dispatchlab/issues/15)) for ALNS, flexible breaks
+([#16](https://github.com/adamsclafani/dispatchlab/issues/16)), and replaying a simulated
+day on a map ([#19](https://github.com/adamsclafani/dispatchlab/issues/19)).
 
 ## License
 

@@ -1,0 +1,63 @@
+# Changelog
+
+All notable changes to dispatchlab are listed here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-19
+
+The first release: a pickup and delivery solver with time windows, capacities, shifts
+and breaks, a simulator for dynamic days, and a command line, REST API, route maps and
+Docker image to use them.
+
+### Added
+
+- Core models (M0, #1): orders, vehicles, drivers, breaks, problems and solutions as
+  immutable, validated pydantic models, readable from and written to JSON. Locations are
+  lat/lon or planar x/y.
+- Feasibility checker (M1, #2): validates any solution and explains every violation
+  (precedence, time windows, weight and volume capacity, shift ends, breaks, pinned
+  drivers, and structural errors) in plain language. One shared route scheduler is used
+  by the checker and every solver, so they never disagree.
+- Travel matrices (M1, M2): haversine with a detour factor and average speed, planar
+  Euclidean, and on-disk caching.
+- Solvers: greedy cheapest insertion (M1, #2); local search with pair relocate, pair
+  swap, 2-opt, cross-exchange and stop relocate, checked incrementally (M3, #4); ALNS as
+  the main solver, minimizing distance or vehicles first (M4, #5); a Google OR-Tools
+  adapter as a reference (M4, `ortools` extra).
+- Benchmarks (M2, #3): Li & Lim PDPTW loader and downloads, a synthetic city generator,
+  and solver comparison reports. All 56 published best known solutions for the 100-task
+  set pass the checker with their published scores. With 30 s per instance, ALNS matches
+  the best known vehicle count on 51 of 56 instances.
+- Simulator (M5, #6): event-driven replay of a day with orders released over time,
+  seeded travel-time delays and incidents, and re-optimization policies (`insert`,
+  `arrival`, `periodic:<duration>`), with a JSON Lines event log, metrics and invariant
+  checks. Re-planning drives 15% to 21% less than insertion alone on simulated days.
+- Command line: `solve`, `check`, `simulate`, `generate`, `bench download`, `bench run`
+  and `bench simulate` (M1 to M5), and `map` and `serve` (M6, #7).
+- REST API (M6, #7, `api` extra): `POST /solve`, `POST /check`, background jobs with
+  `POST /jobs` and `GET /jobs/{id}`, `POST /map`, `GET /health` and `GET /version`.
+  Request size, problem size and time limits are set by environment variables; invalid
+  input gets 422 responses with the model validation messages and their locations; the
+  OpenAPI schema is generated from the models.
+- Route maps (M6, #7, `viz` extra): interactive folium maps with one color and layer
+  per route, numbered stops, depots and unassigned orders, and popups with planned
+  arrival, time window, load and violations. Routes follow the roads when an OSRM server
+  is given.
+- Docker (M6, #7): a multi-stage image built with uv, running as a non-root user with a
+  healthcheck; a compose file with an optional OSRM service; a CI job that builds the
+  image and smoke-tests it over HTTP.
+- Documentation: usage of the CLI, API, maps and Docker (`docs/usage.md`), modeling
+  conventions, and design notes on local search, ALNS and the simulator.
+
+### Known limitations
+
+- Travel times come from straight-line distances; an OSRM road-network matrix is
+  planned (#9). OSRM is used only to draw routes.
+- ALNS has no separate fleet-minimization stage (#14) and no reheating after a vehicle
+  is saved (#15).
+- Breaks follow an earliest-break policy; flexible breaks are planned (#16).
+- The simulator's objective is distance only, without slack for later orders.
+- API jobs live in memory, and solves that time out keep running until their time limit.
+
+[0.1.0]: https://github.com/adamsclafani/dispatchlab/releases/tag/v0.1.0
