@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -139,3 +140,34 @@ def test_simulate_rejects_a_bad_policy(
 ) -> None:
     assert main(["simulate", str(tiny_problem_path), "--policy", "sometimes"]) == EXIT_USAGE
     assert "unknown policy" in capsys.readouterr().err
+
+
+def test_serve_runs_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    uvicorn = pytest.importorskip("uvicorn")
+    pytest.importorskip("fastapi")
+    calls: list[tuple[object, str, int]] = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, host, port: calls.append((app, host, port)))
+    monkeypatch.setenv("DISPATCHLAB_MAX_ORDERS", "7")
+
+    assert main(["serve", "--host", "0.0.0.0", "--port", "9000"]) == EXIT_OK
+    ((app, host, port),) = calls
+    assert (host, port) == ("0.0.0.0", 9000)
+    assert app.state.settings.max_orders == 7  # type: ignore[attr-defined]
+
+
+def test_serve_without_the_api_extra(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setitem(sys.modules, "uvicorn", None)
+    assert main(["serve"]) == EXIT_USAGE
+    assert "pip install 'dispatchlab[api]'" in capsys.readouterr().err
+
+
+def test_serve_reports_bad_settings(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("uvicorn")
+    pytest.importorskip("fastapi")
+    monkeypatch.setenv("DISPATCHLAB_MAX_ORDERS", "lots")
+    assert main(["serve"]) == EXIT_USAGE
+    assert "DISPATCHLAB_MAX_ORDERS" in capsys.readouterr().err

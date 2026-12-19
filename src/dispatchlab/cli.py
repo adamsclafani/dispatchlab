@@ -1,4 +1,5 @@
-"""Command-line interface: ``solve``, ``check``, ``simulate`` and the benchmark commands."""
+"""Command-line interface: ``solve``, ``check``, ``simulate``, ``serve`` and the benchmark
+commands."""
 
 import argparse
 import json
@@ -117,9 +118,21 @@ def build_parser() -> argparse.ArgumentParser:
     sim.add_argument("--metrics", type=Path, help="write the metrics here (JSON)")
     sim.add_argument("--solution", type=Path, help="write the stops served here (JSON)")
 
+    serve = commands.add_parser(
+        "serve",
+        help="run the REST API",
+        description="Run the REST API (needs the api extra). Limits are read from "
+        "DISPATCHLAB_* environment variables; see docs/usage.md.",
+    )
+    serve.add_argument(
+        "--host", default="127.0.0.1", help="address to listen on (default: %(default)s)"
+    )
+    serve.add_argument("--port", type=int, default=8000, help="(default: %(default)s)")
+
     solve.set_defaults(handler=_solve)
     check.set_defaults(handler=_check)
     sim.set_defaults(handler=_simulate)
+    serve.set_defaults(handler=_serve)
     add_bench_commands(commands)
     return parser
 
@@ -203,6 +216,20 @@ def _simulate(args: argparse.Namespace) -> int:
     if args.solution is not None:
         args.solution.write_text(result.executed.model_dump_json(indent=2) + "\n")
         print(f"Stops served written to {args.solution}")
+    return EXIT_OK
+
+
+def _serve(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn  # noqa: PLC0415
+
+        from dispatchlab.api import Settings, create_app  # noqa: PLC0415
+    except ImportError as exc:
+        raise MissingDependencyError(
+            f"serve needs the optional dependencies: pip install 'dispatchlab[api]' ({exc})"
+        ) from exc
+    # One process: background jobs live in its memory.
+    uvicorn.run(create_app(Settings.from_env()), host=args.host, port=args.port)
     return EXIT_OK
 
 
