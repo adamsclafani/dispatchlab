@@ -8,12 +8,17 @@ exactly at its start time, with no service time, pinned to that driver
 picked up yet keep their original data, so with nothing done yet the residual problem
 is the original one.
 
+Solvers count an empty route as free, which is right for a driver still at its start
+depot but not for one that is out: it still has to drive home. Such a driver gets an
+*anchor*, a pinned order of zero size picked up and delivered at its start at its start
+time. Its route is then never empty, and the trip home is always counted.
+
 Breaks follow the earliest-break policy as the engine applies it when the driver is
 free: a break the driver could have taken in full while idle counts as taken, and a
 break whose window has started is taken at once (late, if the window has closed). A
-driver carrying orders takes such breaks before the residual route starts, so that its
-stand-in pickups come first; for other drivers the window is moved to open at the
-route's start and the scheduler takes the break there, with the same result.
+driver with stand-ins or an anchor takes such breaks before the residual route starts,
+so that those come first; for other drivers the window is moved to open at the route's
+start and the scheduler takes the break there, with the same result.
 
 Delays can make the current plan miss windows. The orders in it are accepted, so they
 must still be served: their deadlines (and the shift end, and break windows) are
@@ -61,6 +66,8 @@ class Residual:
     """Original order number of each residual order."""
     standins: frozenset[int]
     """Original orders whose residual pickup is a stand-in."""
+    anchors: frozenset[str]
+    """IDs of the anchor orders, which are not real orders."""
     plan: Solution
     """The current plan, feasible in :attr:`instance`; new orders unassigned."""
     relaxed: int
@@ -71,9 +78,10 @@ class Residual:
         idx = original.nodes
         plans: dict[int, list[int]] = {k: [] for k in range(idx.n_drivers)}
         for route in solution.routes:
+            real = [s for s in route.stops if s.order_id not in self.anchors]
             plans[idx.driver_pos[route.driver_id]] = [
                 idx.node_for(stop)
-                for stop in route.stops
+                for stop in real
                 if not (
                     stop.kind is StopKind.PICKUP and idx.order_pos[stop.order_id] in self.standins
                 )
@@ -81,9 +89,12 @@ class Residual:
         return plans
 
     def original_orders(self, residual_orders: Iterable[str]) -> list[int]:
-        """Original order numbers for residual order IDs (they are the same IDs)."""
+        """Original order numbers for residual order IDs (the same IDs); anchors are left
+        out."""
         idx = self.instance.nodes
-        return sorted(self.orders[idx.order_pos[o]] for o in residual_orders)
+        return sorted(
+            self.orders[idx.order_pos[o]] for o in residual_orders if o not in self.anchors
+        )
 
 
 def build_residual(
@@ -105,12 +116,26 @@ class _Builder:
         self.idx = original.nodes
         self.commitments = commitments
         self.provider = SubsetProvider(self.idx.locations, original.matrix)
+        self.anchored = [self._is_out(c) for c in commitments]
         self.starts = [self._start(c) for c in commitments]
         self.carrier = {o: c.driver for c in commitments for o in c.on_board}
         planned = {self.idx.order[n] for c in commitments for n in c.plan}
         self.orders = sorted(set(self.carrier) | planned | set(extra))
         self.unplanned = set(extra) - planned - set(self.carrier)
         self.due: dict[tuple[int, StopKind], float] = {}
+        taken = {o.id for o in self.idx.problem.orders}
+        self.anchor_ids: dict[int, str] = {}
+        for c in commitments:
+            if self.anchored[c.driver]:
+                name = f"anchor:{self.idx.problem.drivers[c.driver].id}"
+                while name in taken:
+                    name += "'"
+                self.anchor_ids[c.driver] = name
+
+    def _is_out(self, c: Commitment) -> bool:
+        """Whether the driver has left its start depot and is not at its end depot."""
+        home = self.idx.problem.drivers[c.driver].return_location
+        return c.node != self.idx.start(c.driver) and self.idx.locations[c.node] != home
 
     def _start(self, c: Commitment) -> _DriverStart:
         drv = self.idx.problem.drivers[c.driver]
@@ -119,7 +144,7 @@ class _Builder:
         if c.idle_since is not None:
             while pending and rested(pending[0], c.idle_since, s):
                 pending.pop(0)
-        if c.on_board:  # take open breaks now, so the stand-in pickups come first
+        if c.on_board or self.anchored[c.driver]:  # stand-ins and the anchor come first
             while pending and pending[0].window.start <= s:
                 s += pending.pop(0).duration
         # The policy takes a break whose window has started at once, late if the window
@@ -180,10 +205,24 @@ class _Builder:
             return order
         return Order.model_validate({**order.model_dump(), **update})
 
+    def _anchor(self, k: int) -> Order:
+        where = self.idx.locations[self.commitments[k].node]
+        s = self.starts[k].start
+        window = TimeWindow(start=s, end=s)
+        return Order(
+            id=self.anchor_ids[k],
+            pickup=where,
+            delivery=where,
+            pickup_window=window,
+            delivery_window=window,
+            driver_id=self.idx.problem.drivers[k].id,
+        )
+
     def _instance(self) -> Instance:
+        anchors = [self._anchor(k) for k in sorted(self.anchor_ids)]
         problem = Problem(
             name=self.idx.problem.name,
-            orders=tuple(self._order(o) for o in self.orders),
+            orders=(*(self._order(o) for o in self.orders), *anchors),
             vehicles=self.idx.problem.vehicles,
             drivers=tuple(self._driver(k) for k in range(self.idx.n_drivers)),
         )
@@ -197,6 +236,10 @@ class _Builder:
                 Stop(order_id=problem.orders[o].id, kind=StopKind.PICKUP) for o in c.on_board
             ]
             stops = [*standins, *(self.idx.stop_for(n) for n in c.plan)]
+            if c.driver in self.anchor_ids:
+                name = self.anchor_ids[c.driver]
+                anchor = [Stop(order_id=name, kind=kind) for kind in StopKind]
+                stops = [*anchor, *stops]
             if stops:
                 routes.append(Route(driver_id=problem.drivers[c.driver].id, stops=tuple(stops)))
         unassigned = tuple(problem.orders[o].id for o in self.orders if o in self.unplanned)
@@ -213,6 +256,7 @@ class _Builder:
                     instance=instance,
                     orders=self.orders,
                     standins=frozenset(self.carrier),
+                    anchors=frozenset(self.anchor_ids.values()),
                     plan=plan,
                     relaxed=relaxed,
                 )

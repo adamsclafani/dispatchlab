@@ -102,8 +102,12 @@ def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     plan = GreedyInsertion().solve(line_instance([order("o1", 0.1, 0.5)], [driver("d1")]))
     Simulator(inst, Look(plan)).run()
     res = seen[0]  # at 120 s: d1 is serving o1's pickup (100 s to 150 s)
-    o1, o2 = res.instance.problem.orders
-    assert (o1.id, o2.id) == ("o1", "o2")
+    o1, o2, anchor = res.instance.problem.orders
+    assert (o1.id, o2.id, anchor.id) == ("o1", "o2", "anchor:d1")
+    assert res.anchors == {"anchor:d1"}
+    assert anchor.pickup == anchor.delivery == o1.pickup
+    assert anchor.driver_id == "d1"
+    assert anchor.delivery_window.end == 180
     assert o1.pickup == inst.problem.orders[0].pickup
     # Free at 150 s, the open break is taken first, so the stand-in is due at 180 s.
     assert (o1.pickup_window.start, o1.pickup_window.end) == (180, 180)
@@ -114,7 +118,10 @@ def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     assert o2 == inst.problem.orders[1]
     assert res.plan.route_for("d1") is not None
     assert res.plan.unassigned == ("o2",)
-    assert res.original_orders(["o2"]) == [1]
+    assert res.original_orders(["o2", "anchor:d1"]) == [1]
+    d1_route = res.plan.route_for("d1")
+    assert d1_route is not None
+    assert [s.order_id for s in d1_route.stops] == ["anchor:d1", "anchor:d1", "o1", "o1"]
     plans = res.to_plans(inst, res.plan)
     assert plans == {0: [inst.nodes.delivery(0)], 1: []}
 
@@ -159,8 +166,45 @@ def test_stops_after_a_late_one_are_relaxed_to_what_the_plan_achieves() -> None:
     # At 750 s: picked up o1 at 700 s instead of 100 s, delivery planned for 1100 s.
     res = seen[0]
     assert res.relaxed == 3  # both o2 windows and the shift end
-    (o2,) = res.instance.problem.orders
+    o2, _ = res.instance.problem.orders
     assert o2.pickup_window.end == pytest.approx(1200)
     assert o2.delivery_window.end == pytest.approx(1300)
     assert res.instance.problem.drivers[0].shift.end == pytest.approx(2000)
     assert check_solution(res.instance, res.plan).is_feasible
+
+
+def test_a_driver_out_on_the_road_still_pays_for_the_trip_home() -> None:
+    # Hypothesis found this: d0 is at 0.4 with one order left. Giving that order to d1
+    # looked like a saving because d0's empty route cost nothing, but d0 still has to
+    # drive home, so in reality it was 200 m longer.
+    inst = line_instance(
+        [order("o1", 0.0, 0.4, pw=(0, 0), dw=(400, 400)), order("o2", 0.4, 0.4, pw=(401, 2000))],
+        [driver("d0", shift=(0, 2000)), driver("d1", depot=0.3, shift=(0, 2000))],
+    )
+    seen: list[Residual] = []
+
+    class Look(FixedPlan):
+        def decide(self, sim: Simulator, released: Sequence[int], trigger: str) -> Decision:
+            if trigger == "tick":
+                seen.append(residual_now(sim))
+            return super().decide(sim, released, trigger)
+
+    plan = Solution.model_validate(
+        {"routes": [{"driver_id": "d0", "stops": [
+            {"order_id": o, "kind": k} for o in ("o1", "o2") for k in ("pickup", "delivery")
+        ]}]}
+    )  # fmt: skip
+    Simulator(inst, Look(plan), tick=400).run()
+    res = seen[0]  # at 400 s: d0 is about to deliver o1 at 0.4, with o2 next
+    assert res.anchors == {"anchor:d0"}
+    anchor = [{"order_id": "anchor:d0", "kind": k} for k in ("pickup", "delivery")]
+    o2 = [{"order_id": "o2", "kind": k} for k in ("pickup", "delivery")]
+    moved = Solution.model_validate(
+        {"routes": [{"driver_id": "d0", "stops": anchor}, {"driver_id": "d1", "stops": o2}]}
+    )
+    kept = check_solution(res.instance, res.plan)
+    other = check_solution(res.instance, moved)
+    assert kept.is_feasible
+    assert other.is_feasible
+    assert kept.cost.distance == pytest.approx(400)  # o2 where d0 is, then home
+    assert other.cost.distance == pytest.approx(400 + 200)  # d0 home, d1 there and back
