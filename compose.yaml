@@ -1,0 +1,28 @@
+# The dispatchlab API, optionally with an OSRM server for road geometry on maps.
+#
+#   docker compose up --build                    # API on http://localhost:8000
+#
+# With OSRM, after preparing osrm-data/region.osrm* (see docs/usage.md):
+#
+#   DISPATCHLAB_OSRM_URL=http://osrm:5000 docker compose --profile osrm up --build
+
+services:
+  api:
+    build: .
+    image: dispatchlab
+    ports:
+      - "8000:8000"
+    environment:
+      DISPATCHLAB_OSRM_URL: ${DISPATCHLAB_OSRM_URL:-}
+      DISPATCHLAB_MAX_TIME_LIMIT: ${DISPATCHLAB_MAX_TIME_LIMIT:-30}
+    restart: unless-stopped
+
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v26.11.0-debian
+    profiles: ["osrm"]
+    command: ["osrm-routed", "--algorithm", "mld", "/data/region.osrm"]
+    volumes:
+      - ./osrm-data:/data:ro
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
