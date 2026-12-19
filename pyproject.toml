@@ -1,6 +1,6 @@
 [project]
 name = "dispatchlab"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Dispatch and route-optimization engine for last-mile delivery (PDPTW)"
 readme = "README.md"
 license = "MIT"
@@ -8,7 +8,7 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 keywords = ["vehicle-routing", "pdptw", "alns", "logistics", "optimization"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
@@ -32,9 +32,17 @@ Issues = "https://github.com/adamsclafani/dispatchlab/issues"
 ortools = [
     "ortools>=9.12",
 ]
+api = [
+    "fastapi>=0.168",  # max_body_size
+    "uvicorn>=0.30",
+]
+viz = [
+    "folium>=0.17",
+]
 
 [dependency-groups]
 dev = [
+    "httpx2>=2.18.1",
     "hypothesis>=6.100",
     "mypy>=1.11",
     "pytest>=8.0",
@@ -99,6 +107,11 @@ ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
 module = ["dispatchlab.solvers.ortools"]
+disallow_untyped_calls = false
+
+[[tool.mypy.overrides]]
+# folium.PolyLine has no annotations.
+module = ["dispatchlab.viz.*"]
 disallow_untyped_calls = false
 
 [tool.pydantic-mypy]
