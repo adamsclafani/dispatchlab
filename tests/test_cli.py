@@ -5,6 +5,7 @@ import pytest
 
 from dispatchlab import __version__
 from dispatchlab.cli import EXIT_INFEASIBLE, EXIT_OK, EXIT_USAGE, main
+from dispatchlab.models import Solution
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -111,3 +112,30 @@ def test_solve_with_local_search(
     summary = capsys.readouterr().out
     assert f"Solver: {solver}" in summary
     assert "Feasible: yes" in summary
+
+
+def test_simulate_writes_log_metrics_and_solution(
+    tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    log, metrics, served = tmp_path / "log.jsonl", tmp_path / "m.json", tmp_path / "s.json"
+    args = ["simulate", str(tiny_problem_path), "--policy", "periodic:30m,arrival"]
+    args += ["--seed", "7", "--iterations", "20", "--spread", "0.2", "--incident-rate", "0.1"]
+    args += ["--log", str(log), "--metrics", str(metrics), "--solution", str(served)]
+    assert main(args) == EXIT_OK
+    out = capsys.readouterr().out
+    assert "policy periodic:30m,arrival, seed 7" in out
+    assert "Delivered 3 of 3 orders (0 rejected, 0 missed)" in out
+    assert "km" in out
+    first = log.read_text()
+    assert json.loads(first.splitlines()[0])["event"] == "release"
+    assert json.loads(metrics.read_text())["delivered"] == 3
+    assert Solution.model_validate_json(served.read_text()).unassigned == ()
+    assert main(args) == EXIT_OK
+    assert log.read_text() == first
+
+
+def test_simulate_rejects_a_bad_policy(
+    tiny_problem_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["simulate", str(tiny_problem_path), "--policy", "sometimes"]) == EXIT_USAGE
+    assert "unknown policy" in capsys.readouterr().err

@@ -1,6 +1,7 @@
-"""Command-line interface: ``dispatchlab solve`` and ``dispatchlab check``."""
+"""Command-line interface: ``solve``, ``check``, ``simulate`` and the benchmark commands."""
 
 import argparse
+import json
 import sys
 from collections import defaultdict
 from collections.abc import Callable, Sequence
@@ -21,6 +22,7 @@ from dispatchlab.matrix import (
     MatrixProvider,
 )
 from dispatchlab.models import Problem, Solution
+from dispatchlab.sim import DelayModel, Policy, Scenario, SimulationResult, simulate
 from dispatchlab.solvers import SOLVERS, get_solver
 from dispatchlab.solvers.ortools import MissingDependencyError
 
@@ -83,8 +85,41 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("problem", type=Path, help="problem JSON file")
     check.add_argument("solution", type=Path, help="solution JSON file")
 
+    sim = commands.add_parser(
+        "simulate",
+        parents=[matrix],
+        help="replay a day with orders arriving over time",
+        description="Simulate a day: orders arrive at their release times, travel times "
+        "vary, and the policy decides when to re-optimize. Same scenario, policy and seed "
+        "give the same log.",
+    )
+    sim.add_argument("scenario", type=Path, help="scenario JSON file, or a plain problem file")
+    sim.add_argument(
+        "--policy",
+        default="periodic:10m",
+        help="insert, arrival, periodic:<duration> or a combination such as "
+        "periodic:10m,arrival (default: %(default)s)",
+    )
+    sim.add_argument("--seed", type=int, default=0, help="delays and solver (default: 0)")
+    sim.add_argument(
+        "--iterations", type=int, default=300, help="ALNS iterations per run (default: 300)"
+    )
+    sim.add_argument(
+        "--time-limit", type=float, help="ALNS seconds per run; makes runs machine-dependent"
+    )
+    sim.add_argument(
+        "--wait", action="store_true", help="keep orders that do not fit for a later try"
+    )
+    delays = sim.add_argument_group("delays", "Override the scenario's delay model.")
+    delays.add_argument("--spread", type=float, help="log-normal spread of travel times")
+    delays.add_argument("--incident-rate", type=float, help="incident probability per leg")
+    sim.add_argument("--log", type=Path, help="write the event log here (JSON Lines)")
+    sim.add_argument("--metrics", type=Path, help="write the metrics here (JSON)")
+    sim.add_argument("--solution", type=Path, help="write the stops served here (JSON)")
+
     solve.set_defaults(handler=_solve)
     check.set_defaults(handler=_check)
+    sim.set_defaults(handler=_simulate)
     add_bench_commands(commands)
     return parser
 
@@ -142,6 +177,67 @@ def _check(args: argparse.Namespace) -> int:
     report = check_solution(instance, solution)
     print_report(instance, solution, report, sys.stdout, title=f"Solution: {args.solution}")
     return EXIT_OK if report.is_feasible else EXIT_INFEASIBLE
+
+
+def _simulate(args: argparse.Namespace) -> int:
+    scenario = Scenario.from_json_file(args.scenario)
+    overrides = {
+        key: value
+        for key, value in (("spread", args.spread), ("incident_rate", args.incident_rate))
+        if value is not None
+    }
+    if overrides:
+        delays = DelayModel.model_validate({**scenario.delays.model_dump(), **overrides})
+        scenario = scenario.model_copy(update={"delays": delays})
+    policy = Policy.parse(
+        args.policy, iterations=args.iterations, time_limit=args.time_limit, reject=not args.wait
+    )
+    result = simulate(scenario, policy, seed=args.seed, provider=_provider(args, scenario.problem))
+    print_simulation(scenario, policy, args.seed, result, sys.stdout)
+    if args.log is not None:
+        result.write_log(args.log)
+        print(f"Log written to {args.log}")
+    if args.metrics is not None:
+        args.metrics.write_text(json.dumps(result.metrics.as_dict(), indent=2) + "\n")
+        print(f"Metrics written to {args.metrics}")
+    if args.solution is not None:
+        args.solution.write_text(result.executed.model_dump_json(indent=2) + "\n")
+        print(f"Stops served written to {args.solution}")
+    return EXIT_OK
+
+
+def print_simulation(
+    scenario: Scenario, policy: Policy, seed: int, result: SimulationResult, out: TextIO
+) -> None:
+    problem, m = scenario.problem, result.metrics
+    planar = problem.is_planar
+    print(
+        f"Scenario: {problem.name} ({len(problem.orders)} orders, "
+        f"{len(problem.drivers)} drivers), policy {policy.name}, seed {seed}",
+        file=out,
+    )
+    print(
+        f"Delivered {m.delivered} of {m.orders} orders ({m.rejected} rejected, "
+        f"{m.missed} missed), {m.on_time} on time ({100 * m.on_time_rate:.1f}%)",
+        file=out,
+    )
+    print(
+        f"Lateness: {_amount(m.total_lateness, planar)} in total, "
+        f"{_amount(m.max_lateness, planar)} at worst; late breaks: {m.late_breaks}; "
+        f"overtime: {_amount(m.overtime, planar)}",
+        file=out,
+    )
+    distance = f"{m.distance:.1f}" if planar else f"{m.distance / 1000:.1f} km"
+    print(f"Distance: {distance}", file=out)
+    print(
+        f"Decisions: {m.decisions} ({m.solver_runs} with ALNS), {m.runtime_total:.1f} s "
+        f"deciding, {m.runtime_max:.2f} s at most",
+        file=out,
+    )
+
+
+def _amount(seconds: float, planar: bool) -> str:
+    return f"{seconds:.1f}" if planar else duration(seconds)
 
 
 def print_report(
