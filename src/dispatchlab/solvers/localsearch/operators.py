@@ -72,6 +72,8 @@ class PairRelocate:
             for x in _removals(state, r):
                 p, d = x.pickup, x.delivery
                 for s, other in enumerate(routes):
+                    if s != r and not len(other) and not state.allow_new_routes:
+                        continue
                     target = x.rest if s == r else other
                     if x.delta + target.pair_insertion_lower_bound(p, d) >= bound.value:
                         continue
@@ -210,6 +212,10 @@ class CrossExchange:
                         if not seg1 and a2 > b2:
                             continue
                         seg2 = second.path[a2 : b2 + 1]
+                        if not state.allow_new_routes and (
+                            (seg2 and not len(first)) or (seg1 and not len(second))
+                        ):
+                            continue
                         delta = first.splice_delta(a1 - 1, seg2, b1 + 1)
                         delta += second.splice_delta(a2 - 1, seg1, b2 + 1)
                         if (

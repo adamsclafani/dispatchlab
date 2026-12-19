@@ -50,6 +50,7 @@ class GreedyInsertion:
     """
 
     name = "greedy"
+    uses_seed = False
 
     def solve(
         self, instance: Instance, *, seed: int = 0, time_limit: float | None = None

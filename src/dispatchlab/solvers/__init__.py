@@ -2,14 +2,20 @@
 
 from collections.abc import Callable
 
+from dispatchlab.solvers.alns import ALNS
 from dispatchlab.solvers.base import Solver, build_solution
 from dispatchlab.solvers.greedy import GreedyInsertion
 from dispatchlab.solvers.localsearch.search import LocalSearch, Mode
+from dispatchlab.solvers.ortools import OrTools
 
 SOLVERS: dict[str, Callable[[], Solver]] = {
     GreedyInsertion.name: GreedyInsertion,
     "ls": LocalSearch,
     "ls-best": lambda: LocalSearch(mode=Mode.BEST),
+    "alns": ALNS,
+    "alns-vehicles": lambda: ALNS(hierarchical=True),
+    "ortools": OrTools,
+    "ortools-vehicles": lambda: OrTools(hierarchical=True),
 }
 """Solver factories by name, as used by the CLI."""
 
@@ -23,9 +29,11 @@ def get_solver(name: str) -> Solver:
 
 
 __all__ = [
+    "ALNS",
     "SOLVERS",
     "GreedyInsertion",
     "LocalSearch",
+    "OrTools",
     "Solver",
     "build_solution",
     "get_solver",

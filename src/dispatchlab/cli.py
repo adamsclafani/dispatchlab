@@ -22,6 +22,7 @@ from dispatchlab.matrix import (
 )
 from dispatchlab.models import Problem, Solution
 from dispatchlab.solvers import SOLVERS, get_solver
+from dispatchlab.solvers.ortools import MissingDependencyError
 
 EXIT_OK = 0
 EXIT_INFEASIBLE = 1
@@ -97,7 +98,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         handler: Callable[[argparse.Namespace], int] = args.handler
         return handler(args)
-    except (OSError, ValidationError, ValueError) as exc:
+    except (OSError, ValidationError, ValueError, MissingDependencyError) as exc:
         print(f"dispatchlab: error: {exc}", file=sys.stderr)
         return EXIT_USAGE
 

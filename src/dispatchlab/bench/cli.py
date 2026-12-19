@@ -52,7 +52,19 @@ def add_bench_commands(commands: "argparse._SubParsersAction[Any]") -> None:
         choices=sorted(SOLVERS),
         help="solver to run; repeat for several (default: greedy)",
     )
-    run.add_argument("--seed", type=int, default=0)
+    run.add_argument("--seed", type=int, default=0, help="first seed (default: %(default)s)")
+    run.add_argument(
+        "--seeds",
+        type=int,
+        default=1,
+        help="number of seeds for solvers that use one (default: %(default)s)",
+    )
+    run.add_argument(
+        "--jobs",
+        type=int,
+        default=1,
+        help="parallel runs; at most the number of physical cores (default: %(default)s)",
+    )
     run.add_argument("--time-limit", type=float, help="per-instance time limit in seconds")
     run.add_argument("--out", type=Path, help="directory for <name>.csv and <name>.md")
     run.add_argument("--name", help="report name (default: derived from the first path)")
@@ -91,23 +103,33 @@ def _run(args: argparse.Namespace) -> int:
     if not paths:
         raise ValueError("no instance files found")
     solvers = [get_solver(name) for name in args.solvers or ["greedy"]]
+    if args.seeds < 1 or args.jobs < 1:
+        raise ValueError("--seeds and --jobs must be at least 1")
+    seeds = list(range(args.seed, args.seed + args.seeds))
 
     def progress(r: RunResult) -> None:
         status = "ok" if r.feasible else "INFEASIBLE"
         print(
-            f"{r.instance:>12} {r.solver:>8}  vehicles {r.vehicles:3d}  "
+            f"{r.instance:>12} {r.solver:>13} {r.seed:3d}  vehicles {r.vehicles:3d}  "
             f"distance {r.distance:12.2f}  {r.runtime_s:6.2f} s  {status}",
             file=sys.stderr,
         )
 
     results = run_benchmark(
-        paths, solvers, seed=args.seed, time_limit=args.time_limit, progress=progress
+        paths,
+        solvers,
+        seeds=seeds,
+        time_limit=args.time_limit,
+        jobs=args.jobs,
+        progress=progress,
     )
     name = args.name or args.paths[0].resolve().name
     solver_list = ", ".join(s.name for s in solvers)
     notes = [
-        f"Solvers: {solver_list}. Seed {args.seed}. "
-        f"Time limit: {args.time_limit or 'none'}. dispatchlab {__version__}.",
+        f"Solvers: {solver_list}. "
+        + (f"Seed {args.seed}. " if len(seeds) == 1 else f"Seeds {seeds[0]} to {seeds[-1]}. ")
+        + f"Time limit: {args.time_limit or 'none'}. Parallel runs: {args.jobs}. "
+        f"dispatchlab {__version__}.",
         "Vehicles and distance are compared with the best known solution (BKS) where one "
         "is known. Li & Lim ranks solutions by vehicles first, then distance, so a distance "
         "gap is only a like-for-like comparison when the vehicle counts match.",

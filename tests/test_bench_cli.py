@@ -93,3 +93,29 @@ def test_bench_run_compares_solvers_with_the_first(capsys: pytest.CaptureFixture
     ls_row = next(line for line in out.splitlines() if line.startswith("| ls | 1 |"))
     assert greedy_row.split("|")[9].strip() == "0.0%"
     assert ls_row.split("|")[9].strip().startswith("-")  # local search shortens lr101
+
+
+def test_bench_run_over_seeds_in_parallel(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["bench", "run", str(LILIM / "lr101.txt"), "--solver", "greedy", "--solver", "alns"]
+    args += ["--seeds", "2", "--jobs", "2", "--time-limit", "0.3", "--out", str(tmp_path)]
+    assert main([*args, "--name", "seeds"]) == 0
+    out = capsys.readouterr().out
+    assert "Seeds 0 to 1." in out
+    assert "| Gap range |" in out
+    # greedy ignores the seed and runs once; ALNS runs once per seed.
+    assert "| greedy | 1 | 1 | 1 / 1 |" in out
+    assert "| alns | 2 | 1 | 2 / 2 |" in out
+    with (tmp_path / "seeds.csv").open() as fh:
+        rows = list(csv.DictReader(fh))
+    assert [(r["solver"], r["seed"]) for r in rows] == [
+        ("greedy", "0"),
+        ("alns", "0"),
+        ("alns", "1"),
+    ]
+
+
+def test_bench_run_rejects_zero_seeds(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["bench", "run", str(LILIM), "--seeds", "0"]) == 2
+    assert "at least 1" in capsys.readouterr().err
