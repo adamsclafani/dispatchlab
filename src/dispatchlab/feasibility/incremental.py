@@ -367,7 +367,8 @@ def _step(  # noqa: PLR0917 - hot path, positional arguments are cheaper
 
     Returns the time service at ``node`` ends (or the arrival, for an end depot) and the
     breaks taken by then, or ``None`` if a window, break or the shift end is violated.
-    This mirrors ``_RouteRun.serve`` and ``_RouteRun.finish`` in fail-fast mode.
+    This mirrors ``_RouteRun.serve`` and ``_RouteRun.finish`` in fail-fast mode, with
+    :func:`~dispatchlab.feasibility.schedule.break_start` inlined for speed.
     """
     is_end = ev.n_drivers <= node < ev.end_limit
     breaks = drv.breaks
