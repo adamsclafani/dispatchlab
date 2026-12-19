@@ -1,6 +1,8 @@
 """The REST API, through FastAPI's test client. Skipped without the ``api`` extra."""
 
 import json
+import threading
+import typing
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -14,7 +16,11 @@ from fastapi.testclient import TestClient
 
 from dispatchlab import __version__
 from dispatchlab.api import Settings, create_app
+from dispatchlab.api.schemas import SolverName
+from dispatchlab.instance import Instance
+from dispatchlab.models import Solution
 from dispatchlab.solvers import SOLVERS
+from tests.test_planar import planar_problem
 
 Json = dict[str, Any]
 
@@ -145,3 +151,103 @@ def test_settings_from_environment() -> None:
         Settings.from_env({"DISPATCHLAB_MAX_ORDERS": "many"})
     with pytest.raises(ValueError, match="positive"):
         Settings(job_workers=0)
+
+
+def test_solver_names_match_the_registry() -> None:
+    assert set(typing.get_args(SolverName)) == set(SOLVERS)
+
+
+@pytest.mark.parametrize("solver", ["greedy", "ls", "alns"])
+def test_solve_returns_a_feasible_checked_solution(
+    client: TestClient, tiny: Json, solver: str
+) -> None:
+    response = client.post("/solve", json={"problem": tiny, "solver": solver, "time_limit": 1})
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["solver"], body["time_limit"]) == (solver, 1)
+    assert body["solution"]["unassigned"] == []
+    assert body["report"]["feasible"] is True
+    # The report describes the returned solution.
+    check = client.post("/check", json={"problem": tiny, "solution": body["solution"]})
+    assert check.json() == body["report"]
+
+
+def test_solve_uses_the_default_time_limit(tiny: Json) -> None:
+    with make_client(default_time_limit=0.5) as client:
+        body = client.post("/solve", json={"problem": tiny, "solver": "greedy"}).json()
+    assert body["time_limit"] == 0.5
+
+
+def test_solve_planar_problem(client: TestClient) -> None:
+    body = client.post("/solve", json={"problem": planar_problem(), "solver": "greedy"}).json()
+    assert body["report"]["feasible"] is True
+    assert body["report"]["cost"]["distance"] == pytest.approx(5 + 5 + 10)
+
+
+def test_unknown_solver(client: TestClient, tiny: Json) -> None:
+    response = client.post("/solve", json={"problem": tiny, "solver": "magic"})
+    assert response.status_code == 422
+    (error,) = response.json()["detail"]
+    assert error["loc"] == ["body", "solver"]
+    assert "'greedy'" in error["msg"]
+
+
+def test_time_limit_above_the_maximum(tiny: Json) -> None:
+    with make_client(max_time_limit=10) as client:
+        response = client.post("/solve", json={"problem": tiny, "time_limit": 11})
+    assert response.status_code == 422
+    (error,) = response.json()["detail"]
+    assert error["loc"] == ["body", "time_limit"]
+    assert error["msg"] == (
+        "11 s is above this server's maximum of 10 s; submit longer solves to POST /jobs"
+    )
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_time_limit_must_be_positive(client: TestClient, tiny: Json, value: float) -> None:
+    response = client.post("/solve", json={"problem": tiny, "time_limit": value})
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "time_limit"]
+
+
+def test_missing_ortools_is_explained(
+    client: TestClient, tiny: Json, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("dispatchlab.solvers.ortools.available", lambda: False)
+    response = client.post("/solve", json={"problem": tiny, "solver": "ortools"})
+    assert response.status_code == 422
+    assert "ortools extra" in response.json()["detail"][0]["msg"]
+    solvers = {s["name"]: s["available"] for s in client.get("/version").json()["solvers"]}
+    assert solvers["ortools"] is False
+    assert solvers["greedy"] is True
+
+
+class BlockingSolver:
+    """Waits until released, standing in for a solve that takes too long."""
+
+    name = "blocking"
+    release = threading.Event()
+
+    def solve(
+        self, instance: Instance, *, seed: int = 0, time_limit: float | None = None
+    ) -> Solution:
+        self.release.wait(timeout=10)
+        return Solution(unassigned=tuple(o.id for o in instance.problem.orders))
+
+
+@pytest.fixture
+def blocking(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    release = threading.Event()
+    monkeypatch.setattr(BlockingSolver, "release", release)
+    monkeypatch.setitem(SOLVERS, "greedy", BlockingSolver)
+    yield release
+    release.set()
+
+
+def test_slow_solve_times_out(tiny: Json, blocking: threading.Event) -> None:
+    with make_client(solve_timeout=0.1) as client:
+        response = client.post("/solve", json={"problem": tiny, "solver": "greedy"})
+        assert response.status_code == 504
+        assert "POST /jobs" in response.json()["detail"]
+        # The server keeps answering while the abandoned solve runs.
+        assert client.get("/health").status_code == 200

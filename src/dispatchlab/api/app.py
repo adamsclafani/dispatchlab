@@ -1,9 +1,13 @@
 """The FastAPI application. Build one with :func:`create_app`."""
 
+import asyncio
 import platform
+from collections.abc import AsyncIterator
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -16,6 +20,8 @@ from dispatchlab.api.schemas import (
     ErrorResponse,
     Health,
     Limits,
+    SolveRequest,
+    SolveResponse,
     SolverInfo,
     ValidationErrorResponse,
     VersionInfo,
@@ -39,11 +45,21 @@ INVALID: dict[int | str, dict[str, Any]] = {
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Build the application. Without ``settings``, they are read from the environment."""
     settings = settings or Settings.from_env()
+    # Solver threads cannot be interrupted: a request that times out leaves its solve
+    # running until the solver's own time limit, which the server caps.
+    solve_pool = ThreadPoolExecutor(settings.solve_workers, thread_name_prefix="solve")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        yield
+        solve_pool.shutdown(wait=False, cancel_futures=True)
+
     app = FastAPI(
         title="dispatchlab",
         version=__version__,
         description=DESCRIPTION,
         max_body_size=settings.max_body_bytes,
+        lifespan=lifespan,
         responses={413: {"model": ErrorResponse, "description": "Request body too large"}},
     )
     app.state.settings = settings
@@ -86,7 +102,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         service.check_size(request.problem, settings)
         return await run_in_threadpool(_check, request)
 
+    @app.post(
+        "/solve",
+        tags=["solve"],
+        responses={
+            **INVALID,
+            504: {"model": ErrorResponse, "description": "The solve took too long"},
+        },
+    )
+    async def solve(request: SolveRequest) -> SolveResponse:
+        """Solve a problem and check the result.
+
+        The solver stops at `time_limit` seconds (the server's default when omitted).
+        Solves that need more than the server's maximum belong in `POST /jobs`.
+        """
+        time_limit = service.solve_time_limit(request, settings, job=False)
+        future = solve_pool.submit(_solve, request, time_limit)
+        try:
+            return await asyncio.wait_for(asyncio.wrap_future(future), settings.solve_timeout)
+        except TimeoutError:
+            raise HTTPException(
+                504,
+                f"the solve did not finish within {settings.solve_timeout:g} s; "
+                "submit long solves to POST /jobs",
+            ) from None
+
     return app
+
+
+def _solve(request: SolveRequest, time_limit: float) -> SolveResponse:
+    instance = service.build_instance(request.problem, request.travel)
+    return service.solve(instance, request, time_limit)
 
 
 def _check(request: CheckRequest) -> ReportSummary:
