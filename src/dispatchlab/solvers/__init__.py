@@ -3,8 +3,8 @@
 from collections.abc import Callable
 
 from dispatchlab.solvers.alns import ALNS
-from dispatchlab.solvers.base import Solver, build_solution
-from dispatchlab.solvers.greedy import GreedyInsertion
+from dispatchlab.solvers.base import Given, Solver, build_solution
+from dispatchlab.solvers.greedy import GreedyInsertion, insert_orders
 from dispatchlab.solvers.localsearch.search import LocalSearch, Mode
 from dispatchlab.solvers.ortools import OrTools
 
@@ -31,10 +31,12 @@ def get_solver(name: str) -> Solver:
 __all__ = [
     "ALNS",
     "SOLVERS",
+    "Given",
     "GreedyInsertion",
     "LocalSearch",
     "OrTools",
     "Solver",
     "build_solution",
     "get_solver",
+    "insert_orders",
 ]

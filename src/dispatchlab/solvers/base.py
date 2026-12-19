@@ -19,6 +19,22 @@ class Solver(Protocol):
         ...
 
 
+class Given:
+    """A "solver" that returns a fixed solution, to warm-start ALNS from a known plan:
+    ``ALNS(construction=Given(plan))``. The solution must belong to the instance."""
+
+    name = "given"
+    uses_seed = False
+
+    def __init__(self, solution: Solution) -> None:
+        self.solution = solution
+
+    def solve(
+        self, instance: Instance, *, seed: int = 0, time_limit: float | None = None
+    ) -> Solution:
+        return self.solution
+
+
 def build_solution(
     instance: Instance, routes: Sequence[Sequence[int]], unassigned: Iterable[int]
 ) -> Solution:

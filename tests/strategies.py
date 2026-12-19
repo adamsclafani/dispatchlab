@@ -18,10 +18,12 @@ def random_instances(
     min_drivers: int = 1,
     max_drivers: int = 3,
     loose: bool = False,
+    pinned: bool = False,
 ) -> Instance:
     """Small random line instances: mixed windows, loads, shifts and breaks.
 
     With ``loose``, windows and shifts are wide, so most routes and moves are feasible.
+    With ``pinned``, some orders may only be served by one given driver.
     """
     pickup_widths = [4000, 8000] if loose else [0, 300, 1500, 4000, 8000]
     delivery_widths = [9000, 20000] if loose else [0, 600, 2000, 5000, 9000]
@@ -57,6 +59,11 @@ def random_instances(
         drivers.append(
             driver(f"d{k}", depot=draw(st.integers(0, 20)) / 10, shift=(start, end), breaks=breaks)
         )
+    if pinned:
+        for o in orders:
+            pin = draw(st.integers(-len(drivers), len(drivers) - 1))  # about half pinned
+            if pin >= 0:
+                o["driver_id"] = drivers[pin]["id"]
     return line_instance(orders, drivers)
 
 

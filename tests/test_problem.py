@@ -53,6 +53,13 @@ def test_rejects_shared_vehicle(tiny_problem_path: Path) -> None:
         Problem.model_validate(raw)
 
 
+def test_rejects_order_pinned_to_unknown_driver(tiny_problem_path: Path) -> None:
+    raw = load_raw(tiny_problem_path)
+    raw["orders"][0]["driver_id"] = "nobody"
+    with pytest.raises(ValidationError, match=r"orders pinned to unknown drivers: \['nobody'\]"):
+        Problem.model_validate(raw)
+
+
 def test_reports_all_errors_together(tiny_problem_path: Path) -> None:
     raw = load_raw(tiny_problem_path)
     raw["orders"][1]["id"] = "o1"

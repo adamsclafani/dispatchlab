@@ -45,6 +45,11 @@ Each `Order` is a pickup and delivery pair. Both stops must be on the same route
 the pickup must come first. `release_time` is when the dispatcher learns about the
 order; it is 0 for static problems and used by the simulator for dynamic arrivals.
 
+An order with a `driver_id` may only be served by that driver. The simulator uses this
+for orders already on board when it re-plans; it is also useful for orders that need a
+particular vehicle. Every solver respects it because the check lives in the shared
+feasibility code, and the checker reports a `wrong_driver` violation otherwise.
+
 ## Drivers and vehicles
 
 Each driver operates exactly one vehicle, and a vehicle belongs to at most one driver.

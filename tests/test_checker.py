@@ -162,6 +162,12 @@ CASES: list[tuple[str, Instance, Solution, ViolationKind]] = [
         solution({"d1": [pu("o1"), dl("o1")]}),
         K.BREAK_MISSED,
     ),
+    (
+        "pinned to another driver",
+        line_instance([order("o1", 0.1, 0.2, driver_id="d2")], [driver("d1"), driver("d2")]),
+        solution({"d1": [pu("o1"), dl("o1")]}),
+        K.WRONG_DRIVER,
+    ),
 ]
 
 
@@ -182,6 +188,12 @@ def test_routes_with_structural_errors_are_not_simulated() -> None:
     sol = solution({"d1": [pu("o1"), dl("o1"), pu("x")], "d2": [pu("o2"), dl("o2")]})
     report = check_solution(base(), sol)
     assert set(report.schedules) == {"d2"}
+
+
+def test_pinned_order_on_its_own_driver_is_feasible() -> None:
+    inst = line_instance([order("o1", 0.1, 0.2, driver_id="d2")], [driver("d1"), driver("d2")])
+    report = check_solution(inst, solution({"d2": [pu("o1"), dl("o1")]}))
+    assert report.is_feasible, report.violations
 
 
 def test_split_order_message() -> None:

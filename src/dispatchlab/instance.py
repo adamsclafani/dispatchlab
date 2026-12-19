@@ -39,6 +39,7 @@ class _Row(NamedTuple):
     service: float = 0.0
     weight: float = 0.0
     volume: float = 0.0
+    pinned: int = -1
 
 
 @dataclass(frozen=True, eq=False)
@@ -58,11 +59,14 @@ class NodeIndex:
     weight: tuple[float, ...]
     """Change in on-board weight when the node is served: +load, -load, or 0."""
     volume: tuple[float, ...]
+    pinned: tuple[int, ...]
+    """Position of the only driver allowed to serve the node, or -1 for any driver."""
     order_pos: dict[str, int] = field(repr=False)
     driver_pos: dict[str, int] = field(repr=False)
 
     @classmethod
     def from_problem(cls, problem: Problem) -> "NodeIndex":
+        driver_pos = {d.id: k for k, d in enumerate(problem.drivers)}
         rows: list[_Row] = []
         for drv in problem.drivers:
             rows.append(_Row(drv.start_location, NodeKind.START, -1, drv.shift))
@@ -71,10 +75,11 @@ class NodeIndex:
         for k, o in enumerate(problem.orders):
             pw, w, v = o.pickup_window, o.load.weight_kg, o.load.volume_m3
             ready = TimeWindow(start=max(pw.start, o.release_time), end=pw.end)
-            rows.append(_Row(o.pickup, NodeKind.PICKUP, k, ready, o.pickup_service_time, w, v))
+            pin = -1 if o.driver_id is None else driver_pos[o.driver_id]
+            rows.append(_Row(o.pickup, NodeKind.PICKUP, k, ready, o.pickup_service_time, w, v, pin))
             rows.append(
                 _Row(o.delivery, NodeKind.DELIVERY, k, o.delivery_window,
-                     o.delivery_service_time, -w, -v)
+                     o.delivery_service_time, -w, -v, pin)
             )  # fmt: skip
 
         return cls(
@@ -87,8 +92,9 @@ class NodeIndex:
             service=tuple(r.service for r in rows),
             weight=tuple(r.weight for r in rows),
             volume=tuple(r.volume for r in rows),
+            pinned=tuple(r.pinned for r in rows),
             order_pos={o.id: k for k, o in enumerate(problem.orders)},
-            driver_pos={d.id: k for k, d in enumerate(problem.drivers)},
+            driver_pos=driver_pos,
         )
 
     @property

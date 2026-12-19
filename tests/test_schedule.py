@@ -2,7 +2,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from dispatchlab.feasibility.schedule import RouteEvaluator
+from dispatchlab.feasibility.schedule import RouteEvaluator, break_start
 from dispatchlab.feasibility.violations import ViolationKind, clock, duration
 from dispatchlab.instance import Instance
 from tests.helpers import driver, line_instance, order
@@ -192,3 +192,15 @@ def test_clock(seconds: float, expected: str) -> None:
 )
 def test_duration(seconds: float, expected: str) -> None:
     assert duration(seconds) == expected
+
+
+@pytest.mark.parametrize(
+    ("t", "next_done", "expected"),
+    [
+        (150, 400, 150),  # window open: take it now, even if it is late
+        (50, 180, None),  # the next stop is done before the window closes: postpone
+        (50, 250, 100),  # postponing would be too late: wait for the window
+    ],
+)
+def test_break_start(t: float, next_done: float, expected: float | None) -> None:
+    assert break_start(t, 100, 200, next_done) == expected

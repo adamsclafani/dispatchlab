@@ -1,4 +1,5 @@
-"""CLI commands for benchmarks: ``bench download``, ``bench run`` and ``generate``."""
+"""CLI commands for benchmarks: ``bench download``, ``bench run``, ``bench simulate`` and
+``generate``."""
 
 import argparse
 import sys
@@ -15,6 +16,14 @@ from dispatchlab.bench.runner import (
     run_benchmark,
     write_csv,
 )
+from dispatchlab.bench.simulation import (
+    SimRunResult,
+    parse_delays,
+    render_sim_markdown,
+    run_simulations,
+    write_sim_csv,
+)
+from dispatchlab.sim import Policy
 from dispatchlab.solvers import SOLVERS, get_solver
 
 DEFAULT_INSTANCE_ROOT = Path("benchmarks/instances")
@@ -69,6 +78,34 @@ def add_bench_commands(commands: "argparse._SubParsersAction[Any]") -> None:
     run.add_argument("--out", type=Path, help="directory for <name>.csv and <name>.md")
     run.add_argument("--name", help="report name (default: derived from the first path)")
     run.set_defaults(handler=_run)
+
+    sim = bench_commands.add_parser(
+        "simulate",
+        help="compare re-optimization policies over scenarios",
+        description="Simulate every scenario under every delay setting, policy and seed, "
+        "and write CSV and Markdown reports. The first policy is the baseline.",
+    )
+    sim.add_argument("paths", nargs="+", type=Path, metavar="PATH")
+    sim.add_argument(
+        "--policy",
+        dest="policies",
+        action="append",
+        help="policy to compare; repeat for several (default: insert and periodic:10m)",
+    )
+    sim.add_argument(
+        "--delays",
+        action="append",
+        help="'none' or SPREAD:RATE, e.g. 0.2:0.05; repeat for several (default: none)",
+    )
+    sim.add_argument("--seed", type=int, default=0, help="first seed (default: %(default)s)")
+    sim.add_argument("--seeds", type=int, default=1, help="number of seeds (default: 1)")
+    sim.add_argument(
+        "--iterations", type=int, default=300, help="ALNS iterations per run (default: 300)"
+    )
+    sim.add_argument("--jobs", type=int, default=1, help="parallel runs (default: 1)")
+    sim.add_argument("--out", type=Path, help="directory for <name>.csv and <name>.md")
+    sim.add_argument("--name", help="report name (default: derived from the first path)")
+    sim.set_defaults(handler=_simulate)
 
     gen = commands.add_parser(
         "generate",
@@ -143,6 +180,48 @@ def _run(args: argparse.Namespace) -> int:
         print(f"Wrote {args.out / name}.csv and .md", file=sys.stderr)
     sys.stdout.write(markdown)
     return 0 if all(r.feasible for r in results) else 1
+
+
+def _simulate(args: argparse.Namespace) -> int:
+    paths = collect_instances(args.paths)
+    if not paths:
+        raise ValueError("no scenario files found")
+    if args.seeds < 1 or args.jobs < 1:
+        raise ValueError("--seeds and --jobs must be at least 1")
+    specs = args.policies or ["insert", "periodic:10m"]
+    policies = [Policy.parse(spec, iterations=args.iterations) for spec in specs]
+    delays = [parse_delays(text) for text in args.delays or ["none"]]
+    seeds = list(range(args.seed, args.seed + args.seeds))
+
+    def progress(r: SimRunResult) -> None:
+        print(
+            f"{r.scenario:>16} {r.policy:>20} {r.seed:3d}  {r.delays:>24}  "
+            f"on time {100 * r.on_time_rate:5.1f}%  distance {r.distance / 1000:7.1f} km  "
+            f"{r.runtime_total:6.1f} s",
+            file=sys.stderr,
+        )
+
+    results = run_simulations(
+        paths, policies, delays, seeds=seeds, jobs=args.jobs, progress=progress
+    )
+    name = args.name or args.paths[0].resolve().name
+    notes = [
+        f"Policies: {', '.join(p.name for p in policies)}, with {args.iterations} ALNS "
+        f"iterations per run. Delays: {'; '.join(label for label, _ in delays)}. "
+        + (f"Seed {args.seed}. " if len(seeds) == 1 else f"Seeds {seeds[0]} to {seeds[-1]}. ")
+        + f"Parallel runs: {args.jobs}. dispatchlab {__version__}.",
+        "Every policy plans the orders known at the start of the day with ALNS, inserts "
+        "new orders by cheapest insertion and rejects those that do not fit; they differ in "
+        "when ALNS re-plans. A seed sets the delays and the solver, so policies on the same "
+        "scenario and seed meet the same delays on the same legs.",
+    ]
+    markdown = render_sim_markdown(results, title=f"Simulation: {name}", notes=notes)
+    if args.out is not None:
+        write_sim_csv(results, args.out / f"{name}.csv")
+        (args.out / f"{name}.md").write_text(markdown, encoding="utf-8")
+        print(f"Wrote {args.out / name}.csv and .md", file=sys.stderr)
+    sys.stdout.write(markdown)
+    return 0
 
 
 def _generate(args: argparse.Namespace) -> int:

@@ -2,7 +2,13 @@
 
 from dispatchlab.feasibility.checker import Cost, FeasibilityReport, check_solution
 from dispatchlab.feasibility.incremental import IncrementalEvaluator, RouteState
-from dispatchlab.feasibility.schedule import BreakVisit, RouteEvaluator, RouteSchedule, Visit
+from dispatchlab.feasibility.schedule import (
+    BreakVisit,
+    RouteEvaluator,
+    RouteSchedule,
+    Visit,
+    break_start,
+)
 from dispatchlab.feasibility.violations import Violation, ViolationKind
 
 __all__ = [
@@ -16,5 +22,6 @@ __all__ = [
     "Violation",
     "ViolationKind",
     "Visit",
+    "break_start",
     "check_solution",
 ]

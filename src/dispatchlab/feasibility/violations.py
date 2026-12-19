@@ -20,6 +20,7 @@ class ViolationKind(StrEnum):
     CAPACITY_VOLUME = "capacity_volume"
     SHIFT_END = "shift_end"
     BREAK_MISSED = "break_missed"
+    WRONG_DRIVER = "wrong_driver"
 
 
 @dataclass(frozen=True, slots=True)

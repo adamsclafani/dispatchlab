@@ -1,0 +1,212 @@
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import pytest
+from hypothesis import HealthCheck, given, settings
+
+from dispatchlab.feasibility import RouteEvaluator
+from dispatchlab.instance import Instance
+from dispatchlab.models import Problem, Solution
+from dispatchlab.sim.engine import Decision, FixedPlan, Simulator
+from dispatchlab.sim.scenario import DelayModel
+from dispatchlab.solvers import GreedyInsertion
+from tests.helpers import LineProvider, driver, line_instance, order
+from tests.strategies import random_instances
+
+PROPERTY = settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+
+
+def released_at_zero(instance: Instance) -> Instance:
+    """The same instance with every order known from the start."""
+    problem = instance.problem
+    orders = tuple(o.model_copy(update={"release_time": 0.0}) for o in problem.orders)
+    return Instance.build(Problem(orders=orders, vehicles=problem.vehicles,
+                                  drivers=problem.drivers), LineProvider())  # fmt: skip
+
+
+def events(log: list[dict[str, Any]], driver_id: str, kind: str) -> list[dict[str, Any]]:
+    return [e for e in log if e.get("driver") == driver_id and e["event"] == kind]
+
+
+def run_fixed(instance: Instance, delays: DelayModel | None = None, seed: int = 0) -> Simulator:
+    sim = Simulator(
+        instance, FixedPlan(GreedyInsertion().solve(instance)), delays=delays, seed=seed
+    )
+    sim.run()
+    return sim
+
+
+def assert_runs_as_scheduled(sim: Simulator, plan: Solution) -> None:
+    """The simulation served ``plan`` exactly at the times the scheduler gives."""
+    instance = sim.instance
+    assert sim.executed() == plan
+    evaluator = RouteEvaluator(instance)
+    idx = instance.nodes
+    distance = 0.0
+    for route in plan.routes:
+        k = idx.driver_pos[route.driver_id]
+        schedule = evaluator.evaluate(k, [idx.node_for(s) for s in route.stops])
+        distance += schedule.distance
+        arrivals = events(sim.log, route.driver_id, "arrive")
+        assert [e["t"] for e in arrivals] == pytest.approx(
+            [v.arrival for v in schedule.visits] + [schedule.end_arrival]
+        )
+        assert arrivals[-1]["stop"] == "end depot"
+        starts = events(sim.log, route.driver_id, "start")
+        assert [e["t"] for e in starts] == pytest.approx([v.start for v in schedule.visits])
+        breaks = events(sim.log, route.driver_id, "break")
+        assert [e["t"] for e in breaks] == pytest.approx([b.start for b in schedule.breaks])
+        assert all(e["late"] == 0 for e in starts + breaks)
+    assert sim.distance == pytest.approx(distance)
+
+
+@PROPERTY
+@given(random_instances(max_orders=8, max_drivers=3))
+def test_without_delays_a_plan_runs_exactly_as_scheduled(instance: Instance) -> None:
+    instance = released_at_zero(instance)
+    assert_runs_as_scheduled(run_fixed(instance), GreedyInsertion().solve(instance))
+
+
+@PROPERTY
+@given(random_instances(max_orders=8, max_drivers=3))
+def test_delays_change_times_but_not_the_routes(instance: Instance) -> None:
+    instance = released_at_zero(instance)
+    sim = run_fixed(instance, DelayModel(spread=0.4, incident_rate=0.3), seed=3)
+    assert sim.executed() == GreedyInsertion().solve(instance)
+    times = [e["t"] for e in sim.log]
+    assert times == sorted(times)
+    again = run_fixed(instance, DelayModel(spread=0.4, incident_rate=0.3), seed=3)
+    assert again.log == sim.log
+
+
+class Scripted:
+    """A dispatcher that runs one function per call, in order."""
+
+    def __init__(self, *steps: Callable[[Simulator], Decision]) -> None:
+        self.steps = list(steps)
+
+    def decide(self, sim: Simulator, released: Sequence[int], trigger: str) -> Decision:
+        return self.steps.pop(0)(sim) if self.steps else Decision()
+
+
+def two_orders() -> Instance:
+    # o1 is picked up at 100 s, o2 is released at 3000 s.
+    return line_instance(
+        [order("o1", 0.1, 0.2), order("o2", 0.3, 0.4, release_time=3000)],
+        [driver("d1", breaks=[(1000, 2000, 300)])],
+    )
+
+
+def plan_for(sim: Simulator, *orders: int) -> Decision:
+    idx = sim.nodes
+    stops = [n for o in orders for n in (idx.pickup(o), idx.delivery(o))]
+    return Decision(plans={0: stops}, accepted=list(orders), info={"solver": "test"})
+
+
+def test_idle_driver_resumes_from_the_end_depot_and_counts_its_rest() -> None:
+    sim = Simulator(two_orders(), Scripted(lambda s: plan_for(s, 0), lambda s: plan_for(s, 1)))
+    sim.run()
+    kinds = [(e["event"], e.get("order", e.get("stop"))) for e in sim.log]
+    assert kinds == [
+        ("release", "o1"),
+        ("plan", None),
+        ("accept", "o1"),
+        ("depart", "o1"),
+        ("arrive", "o1"),
+        ("start", "o1"),
+        ("complete", "o1"),
+        ("depart", "o1"),
+        ("arrive", "o1"),
+        ("start", "o1"),
+        ("complete", "o1"),
+        ("depart", "end depot"),
+        ("arrive", "end depot"),
+        ("release", "o2"),
+        ("plan", None),
+        ("accept", "o2"),
+        ("rest", None),  # idle at the depot from 400 s to 3000 s covers the break
+        ("depart", "o2"),
+        ("arrive", "o2"),
+        ("start", "o2"),
+        ("complete", "o2"),
+        ("depart", "o2"),
+        ("arrive", "o2"),
+        ("start", "o2"),
+        ("complete", "o2"),
+        ("depart", "end depot"),
+        ("arrive", "end depot"),
+    ]
+    assert sim.log[16]["t"] == 3000
+    assert sim.log[-1]["t"] == 3000 + 800
+
+
+def test_commitment_of_a_travelling_driver() -> None:
+    seen = []
+
+    def look(sim: Simulator) -> Decision:
+        seen.append(sim.commitment(0))
+        return Decision()
+
+    inst = line_instance(
+        [order("o1", 0.1, 0.2, pickup_service_time=60), order("o2", 0.3, 0.4, release_time=50)],
+        [driver("d1")],
+    )
+    Simulator(inst, Scripted(lambda s: plan_for(s, 0), look)).run()
+    c = seen[0]
+    idx = inst.nodes
+    assert c.node == idx.pickup(0)
+    assert c.free_at == 100 + 60  # planned arrival plus service
+    assert c.on_board == (0,)  # the committed pickup will be on board
+    assert c.plan == (idx.delivery(0),)
+    assert c.idle_since is None
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        (lambda s: plan_for(s, 0), "repeats o1 pickup"),  # the pickup is committed
+        (lambda s: Decision(plans={0: []}), r"leaves orders on board: \[0\]"),
+        (lambda s: Decision(plans={0: [s.nodes.end(0)]}), "contains a depot"),
+        (lambda s: Decision(plans={0: [s.nodes.delivery(1)]}), "without carrying it"),
+        (lambda s: Decision(plans={0: [s.nodes.delivery(0)] * 2}), "repeats a stop"),
+    ],
+)
+def test_plans_that_break_a_commitment_are_refused(
+    change: Callable[[Simulator], Decision], message: str
+) -> None:
+    inst = line_instance(
+        [order("o1", 0.1, 0.2), order("o2", 0.3, 0.4, release_time=50)], [driver("d1")]
+    )
+    sim = Simulator(inst, Scripted(lambda s: plan_for(s, 0), change))
+    with pytest.raises(RuntimeError, match=message):
+        sim.run()
+
+
+def test_ticks_stop_when_nothing_is_left() -> None:
+    inst = line_instance([order("o1", 0.1, 0.2)], [driver("d1")])
+    sim = Simulator(inst, FixedPlan(GreedyInsertion().solve(inst)), tick=100)
+    sim.run()
+    ticks = [e for e in sim.log if e["event"] == "plan" and e["trigger"] == "tick"]
+    assert ticks == []  # FixedPlan writes no plan entry on ticks
+    assert sim.log[-1] == {"t": 400.0, "event": "arrive", "driver": "d1",
+                           "stop": "end depot", "overtime": 0.0}  # fmt: skip
+    with pytest.raises(RuntimeError, match="runs only once"):
+        sim.run()
+    with pytest.raises(ValueError, match="positive"):
+        Simulator(inst, FixedPlan(GreedyInsertion().solve(inst)), tick=0)
+
+
+def test_orders_outside_a_fixed_plan_are_rejected_and_unplanned_ones_missed() -> None:
+    inst = line_instance(
+        [order("o1", 0.1, 0.2), order("o2", 0.3, 0.4, release_time=50)], [driver("d1")]
+    )
+    sim = Simulator(inst, Scripted(lambda s: plan_for(s, 0)))
+    sim.run()
+    assert [e for e in sim.log if e["event"] == "missed"] == [
+        {"t": 400.0, "event": "missed", "order": "o2"}
+    ]
+    plan = GreedyInsertion().solve(line_instance([order("o1", 0.1, 0.2)]))
+    sim = Simulator(inst, FixedPlan(plan))
+    sim.run()
+    assert [e["order"] for e in sim.log if e["event"] == "reject"] == ["o2"]
+    assert sim.executed().unassigned == ("o2",)

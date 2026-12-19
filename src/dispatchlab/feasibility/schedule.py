@@ -18,6 +18,9 @@ Schedule rules:
   Breaks still pending when the driver reaches the end depot are not required: the
   shift is over.
 * Arriving at the end depot after ``shift.end`` is a ``SHIFT_END`` violation.
+* Serving an order pinned to another driver (``Order.driver_id``) is a ``WRONG_DRIVER``
+  violation, reported once per order: at its pickup, or at its delivery if the pickup
+  is not on the route.
 """
 
 from collections.abc import Sequence
@@ -71,6 +74,21 @@ class RouteSchedule:
         return self.end_arrival - self.start_time
 
 
+def break_start(t: float, window_start: float, window_end: float, next_done: float) -> float | None:
+    """When a pending break starts under the earliest-break policy, or ``None`` to postpone it.
+
+    ``t`` is when the driver could leave the current stop and ``next_done`` when service at
+    the next stop would end if it left now (the arrival, for an end depot). The break
+    starts now if its window is open, at the window start if postponing it would make it
+    too late, and is postponed otherwise. A start after ``window_end`` means it is missed.
+    """
+    if t >= window_start:
+        return t
+    if next_done <= window_end + EPS:
+        return None
+    return window_start
+
+
 class _InfeasibleError(Exception):
     """Raised internally to stop at the first violation in fail-fast mode."""
 
@@ -93,6 +111,15 @@ class RouteEvaluator:
     def evaluate(self, driver: int, route: Sequence[int]) -> RouteSchedule:
         return _RouteRun(self, driver, route, fail_fast=False).run()
 
+    def service_end(self, t: float, here: int, node: int) -> float:
+        """When service at ``node`` ends (the arrival, for an end depot) if the driver
+        leaves ``here`` at ``t``, with the matrix travel time and no break on the way."""
+        idx = self.instance.nodes
+        arrival = t + self.dur[here][node]
+        if idx.kind[node] is NodeKind.END:
+            return arrival
+        return max(arrival, idx.ready[node]) + idx.service[node]
+
     def is_feasible(self, driver: int, route: Sequence[int]) -> bool:
         try:
             _RouteRun(self, driver, route, fail_fast=True).run()
@@ -107,6 +134,7 @@ class _RouteRun:
     def __init__(
         self, evaluator: RouteEvaluator, driver: int, route: Sequence[int], *, fail_fast: bool
     ) -> None:
+        self.evaluator = evaluator
         self.idx = evaluator.instance.nodes
         self.dist, self.dur = evaluator.dist, evaluator.dur
         self.driver = driver
@@ -160,22 +188,14 @@ class _RouteRun:
 
     def take_breaks(self, nxt: int, served: int) -> None:
         """Take every pending break the earliest-break policy says to take before leaving."""
-        idx = self.idx
         while self.pending:
             number = self.pending[0]
             brk = self.drv.breaks[number]
-            a, b = brk.window.start, brk.window.end
-            if self.t >= a:
-                start = self.t
-            else:
-                arrival = self.t + self.dur[self.here][nxt]
-                if idx.kind[nxt] is NodeKind.END:
-                    next_departure = arrival
-                else:
-                    next_departure = max(arrival, idx.ready[nxt]) + idx.service[nxt]
-                if next_departure <= b + EPS:
-                    return
-                start = a
+            b = brk.window.end
+            next_done = self.evaluator.service_end(self.t, self.here, nxt)
+            start = break_start(self.t, brk.window.start, b, next_done)
+            if start is None:
+                return
             if start > b + EPS:
                 self.violate(
                     ViolationKind.BREAK_MISSED,
@@ -196,6 +216,16 @@ class _RouteRun:
                 ViolationKind.PRECEDENCE,
                 f"{order_id} is delivered (stop {k + 1}) before it is picked up "
                 f"(stop {self.position[node ^ 1] + 1})",
+                order_id=order_id,
+                stop_index=k,
+            )
+        pin = idx.pinned[node]
+        if pin not in (-1, self.driver) and (
+            idx.kind[node] is NodeKind.PICKUP or (node ^ 1) not in self.position
+        ):
+            self.violate(
+                ViolationKind.WRONG_DRIVER,
+                f"serves {order_id}, which only {idx.problem.drivers[pin].id} may serve",
                 order_id=order_id,
                 stop_index=k,
             )

@@ -3,10 +3,10 @@ from itertools import pairwise
 import pytest
 from hypothesis import HealthCheck, given, settings
 
-from dispatchlab.feasibility import check_solution
+from dispatchlab.feasibility import IncrementalEvaluator, check_solution
 from dispatchlab.instance import Instance
 from dispatchlab.models import Problem
-from dispatchlab.solvers import GreedyInsertion, get_solver
+from dispatchlab.solvers import ALNS, Given, GreedyInsertion, get_solver, insert_orders
 from dispatchlab.solvers.greedy import insertion_candidates
 from tests.helpers import driver, line_instance, order
 from tests.strategies import random_instances
@@ -78,7 +78,7 @@ def test_registry() -> None:
 
 
 @settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
-@given(random_instances())
+@given(random_instances(pinned=True))
 def test_greedy_solutions_always_pass_the_checker(instance: Instance) -> None:
     sol = GreedyInsertion().solve(instance)
     report = check_solution(instance, sol)
@@ -86,3 +86,29 @@ def test_greedy_solutions_always_pass_the_checker(instance: Instance) -> None:
     every_order = {o.id for o in instance.problem.orders}
     assert sol.assigned_order_ids() | set(sol.unassigned) == every_order
     assert not sol.assigned_order_ids() & set(sol.unassigned)
+
+
+def test_insert_orders_keeps_existing_stops_in_order() -> None:
+    inst = line_instance(
+        [order("o1", 0.1, 0.5), order("o2", 0.2, 0.3), order("o3", 0.9, 0.1, pw=(0, 10))]
+    )
+    idx = inst.nodes
+    ev = IncrementalEvaluator(inst)
+    p1, d1 = idx.pickup(0), idx.delivery(0)
+    states = [ev.route(0, [p1, d1])]
+    assert insert_orders(states, [2, 1]) == [2]  # o3 cannot be reached by t = 10
+    route = states[0].route
+    assert route.index(p1) < route.index(d1)
+    assert set(route) == {p1, d1, idx.pickup(1), idx.delivery(1)}
+    assert insert_orders([], [0]) == [0]
+
+
+def test_given_returns_its_solution_and_warm_starts_alns() -> None:
+    inst = line_instance([order("o1", 0.1, 0.2), order("o2", 0.3, 0.4)])
+    plan = GreedyInsertion().solve(inst)
+    assert Given(plan).solve(inst) is plan
+    alns = ALNS(construction=Given(plan), max_iterations=10)
+    assert check_solution(inst, alns.solve(inst)).is_feasible
+    assert alns.last_stats is not None
+    assert alns.last_stats.initial is not None
+    assert alns.last_stats.initial.unassigned == 0
