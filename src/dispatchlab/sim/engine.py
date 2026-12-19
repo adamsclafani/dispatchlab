@@ -331,10 +331,11 @@ class Simulator:
             drv.plan.pop(0)
         planned = self.instance.matrix.duration[here, nxt]
         travel = self.delays.travel_time(float(planned), self.seed, here, nxt)
-        self.distance += float(self.instance.matrix.distance[here, nxt])
+        leg = float(self.instance.matrix.distance[here, nxt])
+        self.distance += leg
         drv.status, drv.prev, drv.node, drv.since = Status.TRAVEL, here, nxt, t
         drv.started = True
-        self._record("depart", driver=self._id(drv), **self._where(nxt))
+        self._record("depart", driver=self._id(drv), **self._where(nxt), distance=leg)
         self._wake(drv, t + travel)
 
     def _rest(self, drv: DriverState) -> None:
