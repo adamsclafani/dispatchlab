@@ -33,7 +33,7 @@ ortools = [
     "ortools>=9.12",
 ]
 api = [
-    "fastapi>=0.115",
+    "fastapi>=0.168",  # max_body_size
     "uvicorn>=0.30",
 ]
 viz = [
@@ -42,7 +42,7 @@ viz = [
 
 [dependency-groups]
 dev = [
-    "httpx>=0.27",
+    "httpx2>=2.18.1",
     "hypothesis>=6.100",
     "mypy>=1.11",
     "pytest>=8.0",
