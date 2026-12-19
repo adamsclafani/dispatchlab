@@ -1,8 +1,8 @@
 """Cheapest feasible insertion: the baseline construction heuristic."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
-from dispatchlab.feasibility import IncrementalEvaluator
+from dispatchlab.feasibility import IncrementalEvaluator, RouteState
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
 from dispatchlab.solvers.base import build_solution
@@ -55,30 +55,44 @@ class GreedyInsertion:
     def solve(
         self, instance: Instance, *, seed: int = 0, time_limit: float | None = None
     ) -> Solution:
-        idx = instance.nodes
         evaluator = IncrementalEvaluator(instance)
-        states = [evaluator.route(r, []) for r in range(idx.n_drivers)]
-        unassigned: list[int] = []
-
-        def priority(o: int) -> tuple[float, float, str]:
-            return (idx.ready[idx.pickup(o)], idx.due[idx.delivery(o)], idx.problem.orders[o].id)
-
-        for o in sorted(range(idx.n_orders), key=priority):
-            p, d = idx.pickup(o), idx.delivery(o)
-            candidates: list[Candidate] = [
-                (delta, r, i, j)
-                for r in range(idx.n_drivers)
-                for delta, i, j in insertion_candidates(evaluator.dist, states[r].path, p, d)
-            ]
-            candidates.sort()
-            for _, r, i, j in candidates:
-                state = states[r]
-                # Path positions: the pickup follows path[i], the delivery follows path[j].
-                if state.splice_feasible(i, [p, *state.path[i + 1 : j + 1], d], j + 1):
-                    route = state.route
-                    states[r] = evaluator.route(r, [*route[:i], p, *route[i:j], d, *route[j:]])
-                    break
-            else:
-                unassigned.append(o)
-
+        states = [evaluator.route(r, []) for r in range(instance.nodes.n_drivers)]
+        unassigned = insert_orders(states, range(instance.nodes.n_orders))
         return build_solution(instance, [s.route for s in states], unassigned)
+
+
+def insert_orders(states: list[RouteState], orders: Iterable[int]) -> list[int]:
+    """Insert ``orders`` into the routes ``states`` (one per driver, changed in place).
+
+    Orders go in by greedy priority (pickup ready time, then delivery due time, then ID),
+    each at its cheapest feasible place; routes that already have stops keep them in the
+    same order. Returns the orders that fit nowhere, in insertion order. The simulator
+    uses this to place new orders into the current plan.
+    """
+    if not states:
+        return list(orders)
+    evaluator = states[0].ev
+    idx = evaluator.instance.nodes
+    unassigned: list[int] = []
+
+    def priority(o: int) -> tuple[float, float, str]:
+        return (idx.ready[idx.pickup(o)], idx.due[idx.delivery(o)], idx.problem.orders[o].id)
+
+    for o in sorted(orders, key=priority):
+        p, d = idx.pickup(o), idx.delivery(o)
+        candidates: list[Candidate] = [
+            (delta, r, i, j)
+            for r, state in enumerate(states)
+            for delta, i, j in insertion_candidates(evaluator.dist, state.path, p, d)
+        ]
+        candidates.sort()
+        for _, r, i, j in candidates:
+            state = states[r]
+            # Path positions: the pickup follows path[i], the delivery follows path[j].
+            if state.splice_feasible(i, [p, *state.path[i + 1 : j + 1], d], j + 1):
+                route = state.route
+                states[r] = evaluator.route(r, [*route[:i], p, *route[i:j], d, *route[j:]])
+                break
+        else:
+            unassigned.append(o)
+    return unassigned
