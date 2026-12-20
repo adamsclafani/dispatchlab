@@ -181,13 +181,14 @@ def test_fleet_stage_budget_and_patience() -> None:
     assert fleet.stopped_by == "budget"
     assert (stats.iterations, stats.stopped_by) == (40, "iteration limit")
 
+    # Each of the two routes is tried once, for 5 iterations.
     alns = ALNS(hierarchical=True, max_iterations=40, fleet_patience=5)
     alns.solve(inst)
     assert alns.last_stats is not None
     assert alns.last_stats.fleet is not None
     fleet = alns.last_stats.fleet
-    assert (fleet.attempts, fleet.removed, fleet.iterations) == (1, 0, 5)
-    assert fleet.stopped_by == "patience"
+    assert (fleet.attempts, fleet.removed, fleet.iterations) == (2, 0, 10)
+    assert fleet.stopped_by == "every route failed"
 
     alns = ALNS(hierarchical=True)
     alns.solve(inst, time_limit=0.0)

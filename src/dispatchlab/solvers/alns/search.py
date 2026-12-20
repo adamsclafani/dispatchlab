@@ -9,10 +9,10 @@ how often they produced new best, improving or accepted solutions.
 import math
 import random
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from dispatchlab.feasibility import IncrementalEvaluator, RouteState
+from dispatchlab.feasibility import IncrementalEvaluator
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
 from dispatchlab.solvers.alns.context import Context
@@ -68,14 +68,14 @@ class FleetStats:
     """What the fleet-minimization stage did."""
 
     attempts: int = 0
-    """Routes removed and searched for a home for their orders."""
+    """Routes removed to search for a home for their orders."""
     removed: int = 0
     """Attempts that succeeded, each saving a vehicle."""
     iterations: int = 0
     seconds: float = 0.0
     """Since the start of the run, construction included."""
     stopped_by: str = ""
-    """``patience`` (an attempt failed), ``budget`` or ``one vehicle``."""
+    """``budget``, ``one vehicle`` or ``every route failed``."""
 
 
 @dataclass
@@ -122,7 +122,8 @@ class ALNS:
     (Ropke and Pisinger, 2006): it removes the route with the fewest orders, caps the
     fleet at the vehicles left, and searches until the removed orders fit again, then
     repeats. An attempt fails after ``fleet_patience`` iterations without fewer
-    unassigned orders, which ends the stage. The stage gets at most ``fleet_share`` of
+    unassigned orders; the next one then removes another route, chosen at random,
+    until every route has failed. The stage gets at most ``fleet_share`` of
     the time limit and of ``max_iterations``; the rest goes to the usual search, which
     starts from the stage's result with a fresh temperature schedule.
     """
@@ -312,10 +313,11 @@ class _Run:
         """Remove one route at a time and search until its orders fit in the rest.
 
         Each success replaces the best solution, which has a vehicle fewer and as many
-        unassigned orders as before. The stage ends at the first failed attempt, at its
+        unassigned orders as before. After a failure the next attempt removes another
+        route of the same solution. The stage ends when every route has failed, at its
         share of the budget, or when one vehicle is left.
         """
-        alns, idx = self.alns, self.instance.nodes
+        alns = self.alns
         fleet_iterations = (
             None if alns.max_iterations is None else int(alns.fleet_share * alns.max_iterations)
         )
@@ -332,9 +334,9 @@ class _Run:
 
         fleet = self.stats.fleet = FleetStats()
         complete, complete_cost = self.best, self.best_cost
-        target = len(complete.unassigned)
         self.start_cooling(complete, fleet_iterations or alns.cooling_iterations)
         self.in_fleet_stage = True
+        tried: set[int] = set()
         while True:
             if complete.vehicles <= 1:
                 fleet.stopped_by = "one vehicle"
@@ -342,27 +344,16 @@ class _Run:
             if over_budget():
                 fleet.stopped_by = "budget"
                 break
-            fleet.attempts += 1
-            route = self.route_to_remove(complete)
-            partial = complete.copy()
-            partial.remove(idx.order[n] for n in route.path[1:-1] if not n & 1)
-            self.ctx.max_vehicles = partial.vehicles
-            self.best = self.current = partial
-            self.best_cost = self.current_cost = partial.cost(self.objective)
-            lowest, since = len(partial.unassigned), 0
-            while len(self.best.unassigned) > target and since < alns.fleet_patience:
-                if over_budget():
-                    break
-                self.iterate()
-                if len(self.best.unassigned) < lowest:
-                    lowest, since = len(self.best.unassigned), 0
-                else:
-                    since += 1
-            if len(self.best.unassigned) > target:
-                fleet.stopped_by = "patience" if since >= alns.fleet_patience else "budget"
+            r = self.route_to_remove(complete, tried)
+            if r is None:
+                fleet.stopped_by = "every route failed"
                 break
-            complete, complete_cost = self.record_best(self.best, self.best_cost)
-            fleet.removed += 1
+            tried.add(r)
+            fleet.attempts += 1
+            if self.attempt(complete, r, over_budget):
+                complete, complete_cost = self.record_best(self.best, self.best_cost)
+                tried = set()
+                fleet.removed += 1
         fleet.iterations = self.iteration
         fleet.seconds = time.perf_counter() - self.started
         self.in_fleet_stage = False
@@ -372,11 +363,38 @@ class _Run:
         self.destroy = _Weights(self.destroy.names, alns.reaction)
         self.repair = _Weights(self.repair.names, alns.reaction)
 
-    def route_to_remove(self, sol: Working) -> RouteState:
-        """The route with the fewest stops, ties broken at random."""
+    def attempt(self, complete: Working, r: int, over_budget: Callable[[], bool]) -> bool:
+        """Remove route ``r`` of ``complete`` and search with the fleet capped at the
+        vehicles left until its orders fit; whether they did. The attempt gives up after
+        ``fleet_patience`` iterations without fewer unassigned orders, or when
+        ``over_budget()``. ``self.best`` is the attempt's best solution."""
+        idx = self.instance.nodes
+        target = len(complete.unassigned)
+        partial = complete.copy()
+        partial.remove(idx.order[n] for n in complete.routes[r].path[1:-1] if not n & 1)
+        self.ctx.max_vehicles = partial.vehicles
+        self.best = self.current = partial
+        self.best_cost = self.current_cost = partial.cost(self.objective)
+        lowest, since = len(partial.unassigned), 0
+        while len(self.best.unassigned) > target:
+            if since >= self.alns.fleet_patience or over_budget():
+                return False
+            self.iterate()
+            if len(self.best.unassigned) < lowest:
+                lowest, since = len(self.best.unassigned), 0
+            else:
+                since += 1
+        return True
+
+    def route_to_remove(self, sol: Working, tried: set[int]) -> int | None:
+        """The route with the fewest stops, ties broken at random; after a failed
+        attempt, a random route not tried yet, or None when every route was tried."""
         sizes = {r: len(route) for r, route in enumerate(sol.routes) if len(route)}
-        fewest = min(sizes.values())
-        return sol.routes[self.rng.choice([r for r, n in sizes.items() if n == fewest])]
+        if not tried:
+            fewest = min(sizes.values())
+            return self.rng.choice([r for r, n in sizes.items() if n == fewest])
+        left = [r for r in sizes if r not in tried]
+        return self.rng.choice(left) if left else None
 
     def start_cooling(self, sol: Working, horizon: int) -> None:
         """Start a temperature schedule from ``sol`` that cools over ``horizon`` iterations."""
