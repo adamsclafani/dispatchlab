@@ -4,6 +4,25 @@ All notable changes to dispatchlab are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- OSRM road-network travel matrix (#9): `OsrmProvider` builds distances and driving
+  times from an OSRM server's table service, in blocks that fit the server's table
+  limit, and works with the matrix cache. Pairs without a route are a clear error. Use
+  it with `--matrix osrm --osrm-url ...` on `solve`, `check`, `simulate` and `map`, or
+  `"travel": {"matrix": "osrm"}` in API requests on a server with `DISPATCHLAB_OSRM_URL`
+  (422 without one, 502 when OSRM fails). This lifts the 0.1.0 limitation that travel
+  times came only from straight-line distances. It uses the standard library's HTTP
+  client, so no new dependency or extra is needed.
+- `--osrm-profile` for the profile name in OSRM request URLs.
+
+### Changed
+
+- `--osrm-url` is now a travel-matrix option of `solve`, `check`, `simulate` and `map`,
+  not only `map`.
+
 ## [0.1.0] - 2026-12-19
 
 The first release: a pickup and delivery solver with time windows, capacities, shifts
@@ -60,4 +79,5 @@ Docker image to use them.
 - The simulator's objective is distance only, without slack for later orders.
 - API jobs live in memory, and solves that time out keep running until their time limit.
 
+[Unreleased]: https://github.com/adamsclafani/dispatchlab/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/adamsclafani/dispatchlab/releases/tag/v0.1.0
