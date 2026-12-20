@@ -170,7 +170,7 @@ class ALNS:
         local_search: bool = True,
         fleet_share: float = 0.5,
         fleet_patience: int = 1000,
-        reheat_on_vehicle: bool = True,
+        reheat_on_vehicle: bool = False,
         reheat_after: int | None = None,
         construction: Solver | None = None,
         name: str | None = None,

@@ -59,6 +59,7 @@ def test_solutions_pass_the_checker_and_never_lose_to_the_start(
         hierarchical=hierarchical,
         max_iterations=40,
         local_search=local_search,
+        reheat_on_vehicle=reheat_after is not None,
         reheat_after=reheat_after,
     )
     solution = alns.solve(instance, seed=seed)
@@ -101,7 +102,13 @@ def test_same_seed_same_run(hierarchical: bool) -> None:
     inst = Instance.build(load_instance(LILIM / "lr101.txt").problem)
     runs = []
     for _ in range(2):
-        alns = ALNS(hierarchical=hierarchical, max_iterations=40, segment=10, reheat_after=10)
+        alns = ALNS(
+            hierarchical=hierarchical,
+            max_iterations=40,
+            segment=10,
+            reheat_on_vehicle=True,
+            reheat_after=10,
+        )
         solution = alns.solve(inst, seed=7)
         stats = alns.last_stats
         assert stats is not None
@@ -248,6 +255,7 @@ def test_reheats_when_a_vehicle_is_saved() -> None:
         local_search=False,
         fleet_share=0.0,
         construction=start,
+        reheat_on_vehicle=True,
     )
     alns.solve(inst)
     stats = alns.last_stats
@@ -259,7 +267,13 @@ def test_reheats_when_a_vehicle_is_saved() -> None:
 
     # In the fleet stage the attempt after a success starts hot.
     inst, start = one_route_each(4)
-    alns = ALNS(hierarchical=True, max_iterations=30, local_search=False, construction=start)
+    alns = ALNS(
+        hierarchical=True,
+        max_iterations=30,
+        local_search=False,
+        construction=start,
+        reheat_on_vehicle=True,
+    )
     alns.solve(inst)
     stats = alns.last_stats
     assert stats is not None
@@ -268,16 +282,10 @@ def test_reheats_when_a_vehicle_is_saved() -> None:
     # The second success leaves one vehicle, so no attempt follows it.
     assert [(r.iteration, r.reason) for r in stats.reheats] == [(1, "vehicle saved")]
 
+    # Off by default, and never under the distance objective.
     for alns in (
-        ALNS(
-            hierarchical=True,
-            max_iterations=30,
-            local_search=False,
-            fleet_share=0.0,
-            construction=start,
-            reheat_on_vehicle=False,
-        ),
-        ALNS(max_iterations=30, local_search=False, construction=start),
+        ALNS(hierarchical=True, max_iterations=30, local_search=False, construction=start),
+        ALNS(max_iterations=30, local_search=False, construction=start, reheat_on_vehicle=True),
     ):
         alns.solve(inst)
         assert alns.last_stats is not None
