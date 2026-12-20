@@ -22,6 +22,7 @@ from dispatchlab.matrix import (
     EuclideanProvider,
     HaversineProvider,
     MatrixProvider,
+    OsrmProvider,
 )
 from dispatchlab.models import Problem, Solution
 from dispatchlab.sim import DelayModel, Policy, Scenario, SimulationResult, simulate
@@ -44,8 +45,15 @@ def build_parser() -> argparse.ArgumentParser:
     matrix = argparse.ArgumentParser(add_help=False)
     group = matrix.add_argument_group(
         "travel matrix",
-        "Speed and detour apply to lat/lon problems. Problems with x/y coordinates use "
-        "Euclidean distance with travel time equal to distance.",
+        "Lat/lon problems use straight-line distances with the speed and detour below, "
+        "or road distances and times from an OSRM server with --matrix osrm. Problems "
+        "with x/y coordinates use Euclidean distance with travel time equal to distance.",
+    )
+    group.add_argument(
+        "--matrix",
+        choices=["haversine", "osrm"],
+        default="haversine",
+        help="where travel distances and times come from (default: %(default)s)",
     )
     group.add_argument(
         "--speed-kmh", type=float, default=25.0, help="average speed (default: %(default)s)"
@@ -55,6 +63,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=1.3,
         help="road distance / straight-line distance (default: %(default)s)",
+    )
+    group.add_argument(
+        "--osrm-url",
+        default=os.environ.get("DISPATCHLAB_OSRM_URL") or None,
+        help="OSRM server, e.g. http://localhost:5000 (default: $DISPATCHLAB_OSRM_URL); "
+        "used by --matrix osrm, and by map to draw routes along the roads",
+    )
+    group.add_argument(
+        "--osrm-profile",
+        default="driving",
+        help="OSRM profile in request URLs (default: %(default)s)",
     )
     group.add_argument("--cache-dir", type=Path, help="cache matrices in this directory")
 
@@ -124,17 +143,12 @@ def build_parser() -> argparse.ArgumentParser:
         parents=[matrix],
         help="draw routes on a map",
         description="Draw a solution as an interactive HTML map (needs the viz extra). "
-        "Works for the stops served in a simulation too (simulate --solution).",
+        "Works for the stops served in a simulation too (simulate --solution). With "
+        "--osrm-url, routes follow the roads; without it, they are straight lines.",
     )
     fmap.add_argument("problem", type=Path, help="problem JSON file")
     fmap.add_argument("solution", type=Path, help="solution JSON file")
     fmap.add_argument("-o", "--out", type=Path, required=True, help="HTML file to write")
-    fmap.add_argument(
-        "--osrm-url",
-        default=os.environ.get("DISPATCHLAB_OSRM_URL") or None,
-        help="OSRM server for road geometry, e.g. http://localhost:5000 "
-        "(default: $DISPATCHLAB_OSRM_URL; straight lines without it)",
-    )
     fmap.add_argument(
         "--tiles",
         help="background tiles: a folium tile name or a URL template with {z}/{x}/{y}",
@@ -175,9 +189,15 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _provider(args: argparse.Namespace, problem: Problem) -> MatrixProvider:
-    """Haversine for lat/lon problems; Euclidean (time = distance) for x/y problems."""
+    """Haversine or OSRM for lat/lon problems; Euclidean (time = distance) for x/y."""
     provider: MatrixProvider
-    if problem.is_planar:
+    if args.matrix == "osrm":
+        if problem.is_planar:
+            raise ValueError("--matrix osrm needs lat/lon locations; this problem uses x/y")
+        if not args.osrm_url:
+            raise ValueError("--matrix osrm needs --osrm-url or DISPATCHLAB_OSRM_URL")
+        provider = OsrmProvider(args.osrm_url, profile=args.osrm_profile)
+    elif problem.is_planar:
         provider = EuclideanProvider()
     else:
         provider = HaversineProvider(args.speed_kmh, args.detour_factor)
@@ -253,7 +273,7 @@ def _map(args: argparse.Namespace) -> int:
     problem = Problem.from_json_file(args.problem)
     solution = Solution.model_validate_json(args.solution.read_bytes())
     instance = Instance.build(problem, _provider(args, problem))
-    geometry = OsrmGeometry(args.osrm_url) if args.osrm_url else None
+    geometry = OsrmGeometry(args.osrm_url, profile=args.osrm_profile) if args.osrm_url else None
     fmap = maps.route_map(instance, solution, geometry=geometry, tiles=args.tiles or maps.TILES)
     fmap.save(str(args.out))
     print(f"Map written to {args.out}")

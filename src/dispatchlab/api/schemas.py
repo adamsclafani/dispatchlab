@@ -20,9 +20,13 @@ class TravelOptions(DomainModel):
     """How travel is estimated for lat/lon problems. Problems with x/y coordinates use
     Euclidean distance with travel time equal to distance and ignore these."""
 
+    matrix: Literal["haversine", "osrm"] = "haversine"
+    """``haversine``: straight-line distance with the speed and detour below. ``osrm``:
+    road distances and times from the server's OSRM server, if it has one."""
     speed_kmh: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 25.0
+    """Average speed for ``haversine``."""
     detour_factor: Annotated[float, Field(ge=1, allow_inf_nan=False)] = 1.3
-    """Road distance divided by straight-line distance."""
+    """Road distance divided by straight-line distance, for ``haversine``."""
 
 
 class CheckRequest(DomainModel):
@@ -120,6 +124,6 @@ class ValidationErrorResponse(DomainModel):
 
 
 class ErrorResponse(DomainModel):
-    """The body of other error responses, such as 404, 413, 429, 501 and 504."""
+    """The body of other error responses, such as 404, 413, 429, 501, 502 and 504."""
 
     detail: str

@@ -1,5 +1,6 @@
 """The REST API, through FastAPI's test client. Skipped without the ``api`` extra."""
 
+import importlib.util
 import json
 import threading
 import time
@@ -21,6 +22,7 @@ from dispatchlab.api.schemas import SolverName
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
 from dispatchlab.solvers import SOLVERS
+from tests.fake_osrm import CLOSED_PORT_URL, FakeOsrm
 from tests.test_planar import planar_problem
 
 Json = dict[str, Any]
@@ -365,3 +367,71 @@ def test_map_without_the_viz_extra(
     assert response.status_code == 501
     assert "viz extra" in response.json()["detail"]
     assert client.get("/version").json()["maps"] is False
+
+
+def osrm_travel(tiny: Json, **extra: Any) -> Json:
+    """A solve request, or with ``solution=`` a check or map request, on road times."""
+    body = {"problem": tiny, "travel": {"matrix": "osrm"}, **extra}
+    return body if "solution" in extra else {"solver": "greedy", **body}
+
+
+def test_solve_check_and_map_with_road_matrix(tiny: Json, osrm: tuple[str, type[FakeOsrm]]) -> None:
+    url, handler = osrm
+    with make_client(osrm_url=url) as client:
+        body = client.post("/solve", json=osrm_travel(tiny)).json()
+        assert body["report"]["feasible"] is True
+        assert [path.split("/")[1] for path in handler.requests] == ["table"]
+
+        check = client.post("/check", json=osrm_travel(tiny, solution=body["solution"]))
+        assert check.json() == body["report"]
+        default = client.post("/check", json={"problem": tiny, "solution": body["solution"]})
+        assert default.json()["cost"] != body["report"]["cost"]
+
+        if importlib.util.find_spec("folium") is not None:
+            request = osrm_travel(tiny, solution=body["solution"])
+            assert client.post("/map", json=request).status_code == 200
+    assert all(path.split("/")[1] in ("table", "route") for path in handler.requests)
+
+
+def test_job_with_road_matrix(tiny: Json, osrm: tuple[str, type[FakeOsrm]]) -> None:
+    url, handler = osrm
+    with make_client(osrm_url=url) as client:
+        job = client.post("/jobs", json=osrm_travel(tiny)).json()
+        done = wait_for_job(client, job["id"])
+    assert done["status"] == "done"
+    assert len(handler.requests) == 1
+
+
+@pytest.mark.parametrize("endpoint", ["/solve", "/jobs", "/check", "/map"])
+def test_road_matrix_needs_an_osrm_server(client: TestClient, tiny: Json, endpoint: str) -> None:
+    extra = {"solution": hand_solution(tiny)} if endpoint in ("/check", "/map") else {}
+    response = client.post(endpoint, json=osrm_travel(tiny, **extra))
+    assert response.status_code == 422
+    (error,) = response.json()["detail"]
+    assert error["loc"] == ["body", "travel", "matrix"]
+    assert "DISPATCHLAB_OSRM_URL" in error["msg"]
+
+
+def test_road_matrix_needs_lat_lon(osrm: tuple[str, type[FakeOsrm]]) -> None:
+    with make_client(osrm_url=osrm[0]) as client:
+        response = client.post("/solve", json=osrm_travel(planar_problem()))
+    assert response.status_code == 422
+    assert "lat/lon" in response.json()["detail"][0]["msg"]
+
+
+def test_osrm_failure_is_a_bad_gateway(tiny: Json, osrm: tuple[str, type[FakeOsrm]]) -> None:
+    url, handler = osrm
+    handler.cut_off = {tiny["orders"][0]["pickup"]["lon"]}
+    with make_client(osrm_url=url) as client:
+        solve = client.post("/solve", json=osrm_travel(tiny))
+        check = client.post("/check", json=osrm_travel(tiny, solution=hand_solution(tiny)))
+    for response in (solve, check):
+        assert response.status_code == 502
+        assert "OSRM found no route" in response.json()["detail"]
+
+
+def test_unreachable_osrm_is_a_bad_gateway(tiny: Json) -> None:
+    with make_client(osrm_url=CLOSED_PORT_URL) as client:
+        response = client.post("/solve", json=osrm_travel(tiny))
+    assert response.status_code == 502
+    assert "could not be reached" in response.json()["detail"]

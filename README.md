@@ -32,13 +32,13 @@ A solution is feasible only if it respects all of the following:
 | --- | --- | --- |
 | Core models | `Order`, `Driver`, `Vehicle`, `Stop`, `Route`, `Solution`, `Problem` as validated, immutable pydantic models | M0 |
 | Feasibility checker | Validates a solution and explains every violation in plain language | M1 |
-| Distance/time matrix | Haversine and planar Euclidean providers, on-disk caching; OSRM road-network provider planned (#9) | M1, M2 |
+| Distance/time matrix | Haversine and planar Euclidean providers, an OSRM road-network provider, on-disk caching | M1, M2, #9 |
 | Solvers | Greedy insertion baseline, local search (pair relocate, pair swap, 2-opt, cross-exchange, stop relocate), ALNS as the main solver, Google OR-Tools adapter as a reference | M1, M3, M4 |
 | Benchmarks | Li & Lim PDPTW loader and downloads, a synthetic city generator, solver comparison reports | M2 |
 | Simulator | Event-driven replay of a day with dynamic arrivals, seeded delays and ALNS re-optimization policies; JSON Lines event log and metrics | M5 |
 | Interfaces | `dispatchlab solve`, `check`, `simulate`, `map` and `serve` CLI; FastAPI REST API with background jobs | M1, M5, M6 |
 | Visualization | Interactive route maps rendered to HTML with folium, with road geometry from OSRM | M6 |
-| Deployment | Docker image (non-root, healthcheck) and a compose file with an optional OSRM service | M6 |
+| Deployment | Docker image (non-root, healthcheck) and a compose file with an optional OSRM service for road travel times and geometry | M6, #9 |
 
 ## Quick start
 
@@ -74,7 +74,9 @@ each problem it finds, for example
 It exits with status 1 when the solution is infeasible.
 
 Travel times default to straight-line distance times a detour factor of 1.3 at
-25 km/h; see `dispatchlab solve --help` for the options.
+25 km/h; see `dispatchlab solve --help` for the options. With an OSRM server,
+`--matrix osrm --osrm-url http://localhost:5000` uses road distances and driving times
+instead ([docs/usage.md](docs/usage.md#road-travel-times-with-osrm)).
 
 `--solver` picks the solver:
 
@@ -119,7 +121,7 @@ The API solves and checks problems (`POST /solve`, `POST /check`), runs long sol
 background jobs (`POST /jobs`), and draws maps (`POST /map`). Maps show each route in
 its own color with numbered stops whose popups give the planned arrival, time window
 and load; [docs/maps/tiny-routes.html](docs/maps/tiny-routes.html) is an example.
-Endpoints, limits, maps, OSRM and Docker are described in
+Endpoints, limits, maps, OSRM road travel times and Docker are described in
 [docs/usage.md](docs/usage.md).
 
 ## Benchmarks
@@ -231,7 +233,7 @@ optional extra are skipped when it is not installed.
 src/dispatchlab/
   models/        core domain models
   feasibility/   solution validation and violation reports
-  matrix/        distance and travel-time providers
+  matrix/        distance and travel-time providers (haversine, Euclidean, OSRM)
   solvers/       greedy, local search, ALNS, OR-Tools adapter
   sim/           event-driven dynamic simulator
   bench/         instance loaders, generators, reports
@@ -260,8 +262,7 @@ Each milestone is tracked as a GitHub issue.
 | M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Done |
 | M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Done |
 
-Open follow-ups: an OSRM road-network travel matrix
-([#9](https://github.com/adamsclafani/dispatchlab/issues/9)), a fleet-minimization stage
+Open follow-ups: a fleet-minimization stage
 ([#14](https://github.com/adamsclafani/dispatchlab/issues/14)) and reheating
 ([#15](https://github.com/adamsclafani/dispatchlab/issues/15)) for ALNS, flexible breaks
 ([#16](https://github.com/adamsclafani/dispatchlab/issues/16)), and replaying a simulated
