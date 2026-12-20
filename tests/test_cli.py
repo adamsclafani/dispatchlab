@@ -6,7 +6,9 @@ import pytest
 
 from dispatchlab import __version__
 from dispatchlab.cli import EXIT_INFEASIBLE, EXIT_OK, EXIT_USAGE, main
-from dispatchlab.models import Solution
+from dispatchlab.models import Problem, Solution
+from tests.fake_osrm import FakeOsrm
+from tests.test_planar import planar_problem
 
 
 def test_version(capsys: pytest.CaptureFixture[str]) -> None:
@@ -209,3 +211,62 @@ def test_map_without_the_viz_extra(
     args = ["map", str(tiny_problem_path), str(tmp_path / "s.json"), "-o", "x.html"]
     assert main(args) == EXIT_USAGE
     assert "pip install 'dispatchlab[viz]'" in capsys.readouterr().err
+
+
+def test_solve_with_road_matrix_from_osrm(
+    tiny_problem_path: Path,
+    tmp_path: Path,
+    osrm: tuple[str, type[FakeOsrm]],
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    url, handler = osrm
+    args = ["solve", str(tiny_problem_path), "--matrix", "osrm", "--osrm-url", url]
+    cache = ["--cache-dir", str(tmp_path)]
+    assert main([*args, *cache, "-o", str(tmp_path / "s.json")]) == EXIT_OK
+    assert "Feasible: yes" in capsys.readouterr().out
+    assert len(handler.requests) == 1
+    assert handler.requests[0].startswith("/table/v1/driving/")
+    assert main([*args, *cache, "--osrm-profile", "car"]) == EXIT_OK
+    assert handler.requests[1].startswith("/table/v1/car/")
+    check = ["check", str(tiny_problem_path), str(tmp_path / "s.json"), *args[2:], *cache]
+    assert main(check) == EXIT_OK
+    assert len(handler.requests) == 2  # check found the first matrix in the cache
+
+
+def test_osrm_url_from_the_environment(
+    tiny_problem_path: Path, osrm: tuple[str, type[FakeOsrm]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url, handler = osrm
+    monkeypatch.setenv("DISPATCHLAB_OSRM_URL", url)
+    assert main(["solve", str(tiny_problem_path), "--matrix", "osrm"]) == EXIT_OK
+    assert len(handler.requests) == 1
+
+
+def test_osrm_matrix_needs_a_url(
+    tiny_problem_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("DISPATCHLAB_OSRM_URL", raising=False)
+    assert main(["solve", str(tiny_problem_path), "--matrix", "osrm"]) == EXIT_USAGE
+    assert "--matrix osrm needs --osrm-url" in capsys.readouterr().err
+
+
+def test_osrm_matrix_needs_lat_lon(
+    tmp_path: Path, osrm: tuple[str, type[FakeOsrm]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    problem = tmp_path / "planar.json"
+    problem.write_text(json.dumps(planar_problem()))
+    args = ["solve", str(problem), "--matrix", "osrm", "--osrm-url", osrm[0]]
+    assert main(args) == EXIT_USAGE
+    assert "needs lat/lon locations" in capsys.readouterr().err
+
+
+def test_osrm_failure_is_reported(
+    tiny_problem_path: Path, osrm: tuple[str, type[FakeOsrm]], capsys: pytest.CaptureFixture[str]
+) -> None:
+    url, handler = osrm
+    handler.cut_off = {Problem.from_json_file(tiny_problem_path).orders[0].pickup.coords()[1]}
+    args = ["solve", str(tiny_problem_path), "--matrix", "osrm", "--osrm-url", url]
+    assert main(args) == EXIT_USAGE
+    assert "OSRM found no route" in capsys.readouterr().err
