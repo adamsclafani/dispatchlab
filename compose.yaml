@@ -1,8 +1,9 @@
-# The dispatchlab API, optionally with an OSRM server for road geometry on maps.
+# The dispatchlab API, optionally with an OSRM server for road travel times
+# ("travel": {"matrix": "osrm"}) and road geometry on maps.
 #
 #   docker compose up --build                    # API on http://localhost:8000
 #
-# With OSRM, after preparing osrm-data/region.osrm* (see docs/usage.md):
+# With OSRM, after preparing osrm-data/region.osrm* (docs/usage.md, "A local OSRM server"):
 #
 #   DISPATCHLAB_OSRM_URL=http://osrm:5000 docker compose --profile osrm up --build
 

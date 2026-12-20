@@ -9,6 +9,7 @@ described in the [README](../README.md#the-problem-format) and
 - [Command line](#command-line)
 - [REST API](#rest-api)
 - [Route maps](#route-maps)
+- [Road travel times with OSRM](#road-travel-times-with-osrm)
 - [Docker](#docker)
 
 ## Installation
@@ -44,8 +45,9 @@ With pip, the same extras are `pip install 'dispatchlab[api,viz,ortools]'`.
 `solve` takes `--solver` (`greedy`, `ls`, `ls-best`, `alns`, `alns-vehicles`, `ortools`,
 `ortools-vehicles`), `--seed` and `--time-limit`. `solve`, `check`, `simulate` and `map`
 share the travel options: `--speed-kmh` (default 25) and `--detour-factor` (default 1.3)
-for lat/lon problems, and `--cache-dir` to keep matrices on disk. Every command has
-`--help`.
+for lat/lon problems, `--matrix osrm` with `--osrm-url` for road travel times instead
+(see [Road travel times with OSRM](#road-travel-times-with-osrm)), and `--cache-dir` to
+keep matrices on disk. Every command has `--help`.
 
 ## REST API
 
@@ -76,7 +78,8 @@ jq '{problem: ., solver: "alns", time_limit: 5}' examples/tiny_problem.json \
 ```
 
 A solve request has the problem and, all optional, `solver` (default `alns`), `seed`,
-`time_limit` in seconds, and `travel` (`speed_kmh`, `detour_factor`). The response:
+`time_limit` in seconds, and `travel` (`speed_kmh`, `detour_factor`, or
+`"matrix": "osrm"` for [road travel times](#road-travel-times-with-osrm)). The response:
 
 ```json
 {
@@ -138,11 +141,12 @@ finished jobs are kept. Run a single server process.
 
 | Status | When |
 | --- | --- |
-| 422 | Invalid input, a problem larger than the server allows, a time limit above its maximum, or a solver that is not installed |
+| 422 | Invalid input, a problem larger than the server allows, a time limit above its maximum, a solver that is not installed, or `"matrix": "osrm"` on a server without OSRM |
 | 413 | Request body larger than the server allows |
 | 429 | Too many background jobs queued or running |
 | 504 | `POST /solve` did not finish within the server's timeout |
 | 501 | `POST /map` on a server without the `viz` extra |
+| 502 | The OSRM server could not build the travel matrix (unreachable, refused, or no route between two locations) |
 
 A 422 lists every problem with its location in the request, using the messages of the
 model validation:
@@ -180,7 +184,7 @@ values in effect.
 | `DISPATCHLAB_JOB_WORKERS` | 1 | Background jobs that run at the same time |
 | `DISPATCHLAB_MAX_ACTIVE_JOBS` | 32 | Queued plus running jobs (429 above) |
 | `DISPATCHLAB_KEEP_FINISHED_JOBS` | 100 | Finished jobs kept for `GET /jobs/{id}` |
-| `DISPATCHLAB_OSRM_URL` | unset | OSRM server for road geometry on maps |
+| `DISPATCHLAB_OSRM_URL` | unset | OSRM server for road geometry on maps and `"matrix": "osrm"` |
 
 Solves run in threads, which Python cannot stop. When `POST /solve` times out, the
 client gets its 504 on time, but the solve itself goes on until its time limit; the
@@ -226,8 +230,8 @@ Without OSRM, routes are drawn as straight lines between stops. With
 `--osrm-url http://localhost:5000` (or `DISPATCHLAB_OSRM_URL`), each route is drawn along
 the roads, from one request to OSRM's route service per route. A route OSRM cannot
 answer for is drawn straight, and the command says how many there were. Only the lines
-change: distances and times still come from the travel matrix (a road-network matrix
-is planned in [#9](https://github.com/adamsclafani/dispatchlab/issues/9)).
+change: the distances and times in the popups come from the travel matrix, which is
+straight-line unless `--matrix osrm` is given too.
 
 From Python:
 
@@ -242,6 +246,78 @@ route_map(instance, solution, geometry=OsrmGeometry("http://localhost:5000")).sa
 
 `POST /map` takes `{"problem": ..., "solution": ...}` and returns the same page; it uses
 the server's `DISPATCHLAB_OSRM_URL`.
+
+## Road travel times with OSRM
+
+By default, lat/lon problems use straight-line distance times a detour factor, at a
+constant speed. With an [OSRM](https://project-osrm.org) server, distances and driving
+times come from the road network instead, from OSRM's table service.
+
+### A local OSRM server
+
+OSRM needs road data prepared once for the region you work in, for example for
+Noord-Holland (which has the examples' Amsterdam locations) from Geofabrik:
+
+```bash
+mkdir osrm-data
+curl -L -o osrm-data/region.osm.pbf \
+  https://download.geofabrik.de/europe/netherlands/noord-holland-latest.osm.pbf
+osrm="docker run --rm -v $PWD/osrm-data:/data ghcr.io/project-osrm/osrm-backend:v26.11.0-debian"
+$osrm osrm-extract -p /opt/car.lua /data/region.osm.pbf
+$osrm osrm-partition /data/region.osrm
+$osrm osrm-customize /data/region.osrm
+```
+
+Then run the server on port 5000:
+
+```bash
+docker run --rm -p 5000:5000 -v $PWD/osrm-data:/data \
+  ghcr.io/project-osrm/osrm-backend:v26.11.0-debian \
+  osrm-routed --algorithm mld /data/region.osrm
+```
+
+[Docker Compose](#docker-compose-and-osrm) can run it next to the API instead.
+
+### Using it
+
+```bash
+uv run dispatchlab solve examples/tiny_problem.json \
+  --matrix osrm --osrm-url http://localhost:5000 --cache-dir .matrix-cache -o solution.json
+```
+
+`--matrix osrm` works with `solve`, `check`, `simulate` and `map`, and `--osrm-url` can
+come from `DISPATCHLAB_OSRM_URL`. `--speed-kmh` and `--detour-factor` do not apply: speeds
+come from the OSRM profile (`car.lua` above), without traffic. `--osrm-profile` (default
+`driving`) is the profile name in request URLs; a plain `osrm-routed` answers with the
+profile its data was prepared with, whatever the name.
+
+- Matrices are requested in blocks of 100 sources by 100 destinations, the default
+  `--max-table-size` of `osrm-routed`. A problem with 200 orders and 10 drivers (420
+  locations) takes 25 requests. With a larger `--max-table-size` on the server, pass
+  a matching `chunk_size` to `OsrmProvider` from Python.
+- OSRM snaps each location to the nearest road. When it finds no route between two
+  locations, usually because one snapped to a road cut off from the rest of the network
+  or lies outside the prepared region, the command stops with an error naming them:
+  solvers need every travel time.
+- `--cache-dir` keys matrices on the server URL, profile and coordinates. It cannot see
+  the server's road data, so clear the cache after preparing new data.
+- Problems with x/y coordinates cannot use OSRM.
+
+From Python:
+
+```python
+from pathlib import Path
+
+from dispatchlab.instance import Instance
+from dispatchlab.matrix import CachedProvider, OsrmProvider
+
+provider = CachedProvider(OsrmProvider("http://localhost:5000"), Path(".matrix-cache"))
+instance = Instance.build(problem, provider)
+```
+
+In the API, `"travel": {"matrix": "osrm"}` in a `POST /solve`, `/jobs`, `/check` or `/map`
+request uses the server's `DISPATCHLAB_OSRM_URL`. A server without one answers 422, and
+an OSRM failure is answered with 502.
 
 ## Docker
 
@@ -269,25 +345,14 @@ docker compose up --build
 ```
 
 starts the API on port 8000. The compose file also has an OSRM service, in the `osrm`
-profile. OSRM needs road data prepared once for the region you work in, for example
-for Noord-Holland from Geofabrik:
-
-```bash
-mkdir osrm-data
-curl -L -o osrm-data/region.osm.pbf \
-  https://download.geofabrik.de/europe/netherlands/noord-holland-latest.osm.pbf
-osrm="docker run --rm -v $PWD/osrm-data:/data ghcr.io/project-osrm/osrm-backend:v26.11.0-debian"
-$osrm osrm-extract -p /opt/car.lua /data/region.osm.pbf
-$osrm osrm-partition /data/region.osrm
-$osrm osrm-customize /data/region.osrm
-```
-
-Then start both, pointing the API at OSRM:
+profile. After preparing road data in `osrm-data/` as in
+[A local OSRM server](#a-local-osrm-server), start both, pointing the API at OSRM:
 
 ```bash
 DISPATCHLAB_OSRM_URL=http://osrm:5000 docker compose --profile osrm up --build
 ```
 
-`GET /version` then reports `"osrm": true`, and `POST /map` draws routes along the
-roads. OSRM is also reachable from the host at `http://localhost:5000`, for
-`dispatchlab map --osrm-url`.
+`GET /version` then reports `"osrm": true`, `POST /map` draws routes along the roads,
+and requests with `"travel": {"matrix": "osrm"}` use road travel times. OSRM is also
+reachable from the host at `http://localhost:5000`, for `--osrm-url` on the command
+line.
