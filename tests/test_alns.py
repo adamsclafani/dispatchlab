@@ -7,11 +7,18 @@ from hypothesis import strategies as st
 from dispatchlab.bench.lilim import load_instance
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
-from dispatchlab.solvers import ALNS, GreedyInsertion, LocalSearch, get_solver
+from dispatchlab.solvers import (
+    ALNS,
+    Given,
+    GreedyInsertion,
+    LocalSearch,
+    build_solution,
+    get_solver,
+)
 from dispatchlab.solvers.alns import Objective
 from dispatchlab.solvers.alns.destroy import RandomRemoval
 from dispatchlab.solvers.alns.repair import RegretInsertion
-from tests.helpers import line_instance, order
+from tests.helpers import driver, line_instance, order
 from tests.strategies import random_instances
 
 LILIM = Path(__file__).parent / "data" / "lilim"
@@ -71,17 +78,24 @@ def test_solutions_pass_the_checker_and_never_lose_to_the_start(
     assert stats.best.distance == pytest.approx(cost.distance)
 
 
-def test_same_seed_same_run() -> None:
+@pytest.mark.parametrize("hierarchical", [False, True])
+def test_same_seed_same_run(hierarchical: bool) -> None:
     inst = Instance.build(load_instance(LILIM / "lr101.txt").problem)
     runs = []
     for _ in range(2):
-        alns = ALNS(max_iterations=40, segment=10)
+        alns = ALNS(hierarchical=hierarchical, max_iterations=40, segment=10)
         solution = alns.solve(inst, seed=7)
-        assert alns.last_stats is not None
+        stats = alns.last_stats
+        assert stats is not None
         # Everything but wall-clock times.
-        trace = [(t[0], t[2], t[3], t[4]) for t in alns.last_stats.trace]
-        runs.append((solution, trace))
+        trace = [(t[0], t[2], t[3], t[4]) for t in stats.trace]
+        fleet = None
+        if stats.fleet is not None:
+            f = stats.fleet
+            fleet = (f.attempts, f.removed, f.iterations, f.stopped_by)
+        runs.append((solution, trace, fleet))
     assert runs[0] == runs[1]
+    assert (runs[0][2] is not None) == hierarchical
 
 
 def test_beats_local_search_on_a_li_lim_instance() -> None:
@@ -113,6 +127,85 @@ def test_stop_rules() -> None:
     alns.solve(inst)
     assert alns.last_stats is not None
     assert alns.last_stats.stopped_by == "no improvement"
+
+
+def apart() -> Instance:
+    """Two orders that cannot share a route: o2 must be picked up far away early, and o1
+    delivered near the depot by the time o2 is."""
+    return line_instance(
+        [
+            order("o1", 0.1, 0.05, dw=(0, 1000)),
+            order("o2", 0.9, 0.95, pw=(900, 950), dw=(0, 1000)),
+        ],
+        [driver("a"), driver("b")],
+    )
+
+
+def test_fleet_stage_removes_routes_until_one_is_left() -> None:
+    inst = line_instance(
+        [order(f"o{k}", k / 10, k / 10 + 0.05) for k in range(4)],
+        [driver(f"d{k}") for k in range(4)],
+    )
+    idx = inst.nodes
+    one_each = build_solution(inst, [[idx.pickup(o), idx.delivery(o)] for o in range(4)], [])
+    # Without local search, which would merge the routes before the fleet stage starts.
+    alns = ALNS(
+        hierarchical=True, max_iterations=60, local_search=False, construction=Given(one_each)
+    )
+    solution = alns.solve(inst)
+    assert len(solution.routes) == 1
+    stats = alns.last_stats
+    assert stats is not None
+    assert stats.fleet is not None
+    fleet = stats.fleet
+    # One attempt may save more than one vehicle: the cap is an upper bound.
+    assert 1 <= fleet.removed == fleet.attempts <= 3
+    assert fleet.stopped_by == "one vehicle"
+    assert fleet.removed <= fleet.iterations <= 30
+    vehicles = [s.vehicles for s in stats.best_history][: fleet.removed + 1]
+    assert vehicles[0] == 4
+    assert vehicles[-1] == 1
+    assert vehicles == sorted(set(vehicles), reverse=True)
+
+
+def test_fleet_stage_budget_and_patience() -> None:
+    inst = apart()
+    alns = ALNS(hierarchical=True, max_iterations=40, fleet_share=0.25, fleet_patience=1000)
+    solution = alns.solve(inst)
+    stats = alns.last_stats
+    assert stats is not None
+    assert stats.fleet is not None
+    assert len(solution.routes) == 2
+    fleet = stats.fleet
+    assert (fleet.attempts, fleet.removed, fleet.iterations) == (1, 0, 10)
+    assert fleet.stopped_by == "budget"
+    assert (stats.iterations, stats.stopped_by) == (40, "iteration limit")
+
+    alns = ALNS(hierarchical=True, max_iterations=40, fleet_patience=5)
+    alns.solve(inst)
+    assert alns.last_stats is not None
+    assert alns.last_stats.fleet is not None
+    fleet = alns.last_stats.fleet
+    assert (fleet.attempts, fleet.removed, fleet.iterations) == (1, 0, 5)
+    assert fleet.stopped_by == "patience"
+
+    alns = ALNS(hierarchical=True)
+    alns.solve(inst, time_limit=0.0)
+    assert alns.last_stats is not None
+    assert alns.last_stats.fleet is not None
+    assert (alns.last_stats.fleet.iterations, alns.last_stats.fleet.stopped_by) == (0, "budget")
+
+
+def test_no_fleet_stage_without_the_hierarchical_objective() -> None:
+    for alns in (
+        ALNS(max_iterations=10),
+        ALNS(hierarchical=True, fleet_share=0.0, max_iterations=10),
+    ):
+        alns.solve(apart())
+        assert alns.last_stats is not None
+        assert alns.last_stats.fleet is None
+    with pytest.raises(ValueError, match="fleet_share"):
+        ALNS(fleet_share=1.5)
 
 
 def test_segments_adapt_weights_and_record_a_trace() -> None:
