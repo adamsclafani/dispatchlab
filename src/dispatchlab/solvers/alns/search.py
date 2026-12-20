@@ -241,7 +241,7 @@ class _Run:
         return None
 
     def run(self) -> Solution:
-        alns, stats, objective, rng = self.alns, self.stats, self.objective, self.rng
+        alns, stats, objective = self.alns, self.stats, self.objective
         start = alns.construction.solve(self.instance, seed=self.seed, time_limit=self.limit)
         current = Working.from_solution(self.ctx.ev, start)
         if alns.local_search:
@@ -250,71 +250,86 @@ class _Run:
         self.best_cost = self.current_cost = current.cost(objective)
         stats.initial = stats.best = self.snapshot(current, 0)
         stats.best_history.append(stats.best)
+        self.seen = {current.key()}
+        self.iteration = 0
 
         horizon = alns.max_iterations or alns.cooling_iterations
-        cooling = alns.end_ratio ** (1 / horizon) if horizon > 0 else 1.0
-        self.temperature = alns.start_worse * current.distance / math.log(2) or 1e-9
-        self.seen = {current.key()}
-        iteration = since_best = 0
-        while (reason := self.stop_reason(iteration, since_best)) is None:
-            iteration += 1
+        self.start_cooling(current, horizon)
+        since_best = 0
+        while (reason := self.stop_reason(self.iteration, since_best)) is None:
             since_best += 1
-            d, r = self.destroy.draw(rng), self.repair.draw(rng)
-            candidate = self.current.copy()
-            q = rng.randint(self.q_low, self.q_high)
-            candidate.remove(alns.destroy[d](candidate, self.ctx, q))
-            alns.repair[r](candidate, self.ctx)
-            outcome = self.accept(candidate, iteration)
-            if outcome == "new_best":
+            if self.iterate() == "new_best":
                 since_best = 0
-            score = self.score(outcome, candidate)
-            for weights, k, ops in (
-                (self.destroy, d, stats.destroy),
-                (self.repair, r, stats.repair),
-            ):
-                weights.reward(k, score)
-                op = ops[weights.names[k]]
-                op.uses += 1
-                if outcome is not None:
-                    setattr(op, outcome, getattr(op, outcome) + 1)
-            if iteration % alns.segment == 0:
-                self.destroy.adapt()
-                self.repair.adapt()
-                elapsed = time.perf_counter() - self.started
-                stats.trace.append(
-                    (iteration, elapsed, self.current_cost, self.best_cost, self.temperature)
-                )
-            if iteration < horizon:
-                self.temperature *= cooling
 
         stats.stopped_by = reason
         for weights, ops in ((self.destroy, stats.destroy), (self.repair, stats.repair)):
             for name, w in zip(weights.names, weights.weights, strict=True):
                 ops[name].weight = w
-        stats.iterations = iteration
+        stats.iterations = self.iteration
         stats.seconds = time.perf_counter() - self.started
         return self.best.to_solution()
 
-    def accept(self, candidate: Working, iteration: int) -> str | None:
-        """Update current and best; return ``new_best``, ``improved``, ``accepted`` or None."""
+    def start_cooling(self, sol: Working, horizon: int) -> None:
+        """Start a temperature schedule from ``sol`` that cools over ``horizon`` iterations."""
+        self.horizon = self.iteration + horizon
+        self.cooling = self.alns.end_ratio ** (1 / horizon) if horizon > 0 else 1.0
+        self.temperature = self.alns.start_worse * sol.distance / math.log(2) or 1e-9
+
+    def iterate(self) -> str | None:
+        """One destroy, repair and acceptance step; return the outcome as :meth:`accept`."""
+        alns, stats, rng = self.alns, self.stats, self.rng
+        self.iteration += 1
+        d, r = self.destroy.draw(rng), self.repair.draw(rng)
+        candidate = self.current.copy()
+        q = rng.randint(self.q_low, self.q_high)
+        candidate.remove(alns.destroy[d](candidate, self.ctx, q))
+        alns.repair[r](candidate, self.ctx)
         cost = candidate.cost(self.objective)
-        if cost < self.best_cost - IMPROVEMENT:
-            if self.alns.local_search:
-                candidate = self.alns.improve(candidate)
-                cost = candidate.cost(self.objective)
+        outcome = self.accept(cost)
+        score = self.score(outcome, candidate)
+        if outcome == "new_best":
+            candidate, cost = self.new_best(candidate, cost)
             self.best, self.best_cost = candidate, cost
+        if outcome is not None:
             self.current, self.current_cost = candidate, cost
-            self.stats.best = self.snapshot(candidate, iteration)
-            self.stats.best_history.append(self.stats.best)
+        for weights, k, ops in (
+            (self.destroy, d, stats.destroy),
+            (self.repair, r, stats.repair),
+        ):
+            weights.reward(k, score)
+            op = ops[weights.names[k]]
+            op.uses += 1
+            if outcome is not None:
+                setattr(op, outcome, getattr(op, outcome) + 1)
+        if self.iteration % alns.segment == 0:
+            self.destroy.adapt()
+            self.repair.adapt()
+            elapsed = time.perf_counter() - self.started
+            stats.trace.append(
+                (self.iteration, elapsed, self.current_cost, self.best_cost, self.temperature)
+            )
+        if self.iteration < self.horizon:
+            self.temperature *= self.cooling
+        return outcome
+
+    def accept(self, cost: float) -> str | None:
+        """Judge a candidate of ``cost``: ``new_best``, ``improved``, ``accepted`` or None."""
+        if cost < self.best_cost - IMPROVEMENT:
             return "new_best"
         if cost < self.current_cost - IMPROVEMENT:
-            outcome = "improved"
-        elif self.rng.random() < math.exp(-(cost - self.current_cost) / self.temperature):
-            outcome = "accepted"
-        else:
-            return None
-        self.current, self.current_cost = candidate, cost
-        return outcome
+            return "improved"
+        if self.rng.random() < math.exp(-(cost - self.current_cost) / self.temperature):
+            return "accepted"
+        return None
+
+    def new_best(self, candidate: Working, cost: float) -> tuple[Working, float]:
+        """Polish a new best solution by local search and record it."""
+        if self.alns.local_search:
+            candidate = self.alns.improve(candidate)
+            cost = candidate.cost(self.objective)
+        self.stats.best = self.snapshot(candidate, self.iteration)
+        self.stats.best_history.append(self.stats.best)
+        return candidate, cost
 
     def score(self, outcome: str | None, candidate: Working) -> float:
         """Segment score: new best always counts; the others only for unseen solutions."""
