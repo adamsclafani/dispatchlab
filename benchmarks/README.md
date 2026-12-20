@@ -83,13 +83,13 @@ With a 30 s limit per instance, ALNS means over seeds 0 to 2:
 | Report | Solver | Feasible | Vehicles (BKS) | Mean distance gap | Distance vs greedy | Runtime |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | [li-lim-100-alns](results/li-lim-100-alns.md) | alns | 168 / 168 | 416.3 (402) | -0.2% | -39.0% | 30 s each |
-| [li-lim-100-alns](results/li-lim-100-alns.md) | alns-vehicles | 168 / 168 | 407 (402) | +0.8% | -38.4% | 30 s each |
-| [li-lim-100-alns](results/li-lim-100-alns.md) | ortools | 56 / 56 | 448 (402) | +4.4% | -36.3% | 30 s each |
+| [li-lim-100-alns](results/li-lim-100-alns.md) | alns-vehicles | 168 / 168 | 403.7 (402) | +1.0% | -38.2% | 30 s each |
+| [li-lim-100-alns](results/li-lim-100-alns.md) | ortools | 56 / 56 | 447 (402) | +4.4% | -36.3% | 30 s each |
 | [li-lim-100-alns](results/li-lim-100-alns.md) | ortools-vehicles | 56 / 56 | 431 (402) | +5.7% | -35.6% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | alns | 30 / 30 | 49.3 | - | -26.4% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | alns-vehicles | 30 / 30 | 41 | - | -25.7% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | ortools | 10 / 10 | 55 | - | -16.3% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | ortools-vehicles | 10 / 10 | 52 | - | -14.2% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | alns | 30 / 30 | 49 | - | -26.4% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | alns-vehicles | 30 / 30 | 40.7 | - | -23.9% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | ortools | 10 / 10 | 54 | - | -16.4% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | ortools-vehicles | 10 / 10 | 52 | - | -14.1% | 30 s each |
 
 Greedy insertion is a baseline: it matches the best known vehicle count on only 2 of
 56 Li & Lim instances. Local search (`ls`, M3) starts from greedy and applies
@@ -105,8 +105,9 @@ First- and best-improvement end in similar places: best-improvement scans whole
 neighborhoods per move, but its tightening bound skips most feasibility checks, so it
 is only slightly slower.
 
-`alns-vehicles` matches the best known solution exactly on 46 of 56 Li & Lim instances
-with every seed. `alns` minimizes distance only: it is slightly shorter than the best
+`alns-vehicles` matches the best known solution exactly on 44 of 56 Li & Lim instances
+with every seed and on 50 with at least one, and reaches the best known vehicle count
+everywhere but lrc202 with at least one seed. `alns` minimizes distance only: it is slightly shorter than the best
 known solutions on average because it uses more vehicles. On the city instances the
 OR-Tools results are hurt by a mismatch in how breaks are scheduled. See
 [docs/alns.md](../docs/alns.md) for the full comparison and its caveats.

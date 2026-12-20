@@ -144,8 +144,10 @@ moves are checked quickly and tested is described in
 [docs/local-search.md](docs/local-search.md).
 
 With 30 s per instance, ALNS (`alns-vehicles`) matches the best known vehicle count on
-51 of 56 instances and the best known solution exactly on 46, needing 407 vehicles in
-all. OR-Tools with the same limit needs 431 and matches 15. The design, tuning, full
+54.3 of 56 instances on average over 3 seeds and the best known solution exactly on 46
+to 49, needing 403.7 vehicles in all against 402 for the best known solutions. A
+fleet-minimization stage that removes one route at a time saves 3.3 of the 5 vehicles
+it needed before. OR-Tools with the same limit needs 431 and matches 16. The design, tuning, full
 comparison and the cases where ALNS is weaker are in [docs/alns.md](docs/alns.md).
 
 In simulated days where half the orders arrive during the day, re-planning with ALNS

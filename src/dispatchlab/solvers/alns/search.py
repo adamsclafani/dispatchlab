@@ -9,7 +9,7 @@ how often they produced new best, improving or accepted solutions.
 import math
 import random
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from dispatchlab.feasibility import IncrementalEvaluator
@@ -64,6 +64,21 @@ class Snapshot:
 
 
 @dataclass
+class FleetStats:
+    """What the fleet-minimization stage did."""
+
+    attempts: int = 0
+    """Routes removed to search for a home for their orders."""
+    removed: int = 0
+    """Attempts that succeeded, each saving a vehicle."""
+    iterations: int = 0
+    seconds: float = 0.0
+    """Since the start of the run, construction included."""
+    stopped_by: str = ""
+    """``budget``, ``one vehicle`` or ``every route failed``."""
+
+
+@dataclass
 class AlnsStats:
     """What one ALNS run did, available as ``ALNS.last_stats`` after :meth:`ALNS.solve`."""
 
@@ -76,7 +91,11 @@ class AlnsStats:
     best_history: list[Snapshot] = field(default_factory=list)
     """The best solution each time it improved."""
     trace: list[tuple[int, float, float, float, float]] = field(default_factory=list)
-    """Once per segment: (iteration, seconds, current cost, best cost, temperature)."""
+    """Once per segment: (iteration, seconds, current cost, best cost, temperature).
+    Entries up to ``fleet.iterations`` belong to the fleet stage, whose costs are those
+    of the partial solution being searched."""
+    fleet: FleetStats | None = None
+    """The fleet-minimization stage, under the hierarchical objective."""
     destroy: dict[str, OperatorStats] = field(default_factory=dict)
     repair: dict[str, OperatorStats] = field(default_factory=dict)
 
@@ -98,6 +117,15 @@ class ALNS:
 
     ``local_search`` runs M3 local search on every new best solution. Under the
     hierarchical objective it is not allowed to open new routes.
+
+    Under the hierarchical objective the run starts with a fleet-minimization stage
+    (Ropke and Pisinger, 2006): it removes the route with the fewest orders, caps the
+    fleet at the vehicles left, and searches until the removed orders fit again, then
+    repeats. An attempt fails after ``fleet_patience`` iterations without fewer
+    unassigned orders; the next one then removes another route, chosen at random,
+    until every route has failed. The stage gets at most ``fleet_share`` of
+    the time limit and of ``max_iterations``; the rest goes to the usual search, which
+    starts from the stage's result with a fresh temperature schedule.
     """
 
     def __init__(
@@ -118,9 +146,13 @@ class ALNS:
         removal: tuple[int, float, int] = (4, 0.4, 100),
         noise: float = 0.025,
         local_search: bool = True,
+        fleet_share: float = 0.5,
+        fleet_patience: int = 1000,
         construction: Solver | None = None,
         name: str | None = None,
     ) -> None:
+        if not 0.0 <= fleet_share <= 1.0:
+            raise ValueError("fleet_share must be between 0 and 1")
         self.hierarchical = hierarchical
         self.destroy = list(destroy) if destroy is not None else default_destroy()
         self.repair = list(repair) if repair is not None else default_repair()
@@ -138,6 +170,8 @@ class ALNS:
         self.removal = removal
         self.noise = noise
         self.local_search = local_search
+        self.fleet_share = fleet_share
+        self.fleet_patience = fleet_patience
         self.construction = construction if construction is not None else GreedyInsertion()
         self.name = name or ("alns-vehicles" if hierarchical else "alns")
         self.last_stats: AlnsStats | None = None
@@ -241,7 +275,7 @@ class _Run:
         return None
 
     def run(self) -> Solution:
-        alns, stats, objective, rng = self.alns, self.stats, self.objective, self.rng
+        alns, stats, objective = self.alns, self.stats, self.objective
         start = alns.construction.solve(self.instance, seed=self.seed, time_limit=self.limit)
         current = Working.from_solution(self.ctx.ev, start)
         if alns.local_search:
@@ -250,71 +284,180 @@ class _Run:
         self.best_cost = self.current_cost = current.cost(objective)
         stats.initial = stats.best = self.snapshot(current, 0)
         stats.best_history.append(stats.best)
-
-        horizon = alns.max_iterations or alns.cooling_iterations
-        cooling = alns.end_ratio ** (1 / horizon) if horizon > 0 else 1.0
-        self.temperature = alns.start_worse * current.distance / math.log(2) or 1e-9
         self.seen = {current.key()}
-        iteration = since_best = 0
-        while (reason := self.stop_reason(iteration, since_best)) is None:
-            iteration += 1
+        self.iteration = 0
+        self.in_fleet_stage = False
+        if alns.hierarchical and alns.fleet_share > 0:
+            self.fleet_stage()
+
+        if alns.max_iterations is not None:
+            horizon = alns.max_iterations - self.iteration
+        else:
+            horizon = alns.cooling_iterations
+        self.start_cooling(self.best, horizon)
+        since_best = 0
+        while (reason := self.stop_reason(self.iteration, since_best)) is None:
             since_best += 1
-            d, r = self.destroy.draw(rng), self.repair.draw(rng)
-            candidate = self.current.copy()
-            q = rng.randint(self.q_low, self.q_high)
-            candidate.remove(alns.destroy[d](candidate, self.ctx, q))
-            alns.repair[r](candidate, self.ctx)
-            outcome = self.accept(candidate, iteration)
-            if outcome == "new_best":
+            if self.iterate() == "new_best":
                 since_best = 0
-            score = self.score(outcome, candidate)
-            for weights, k, ops in (
-                (self.destroy, d, stats.destroy),
-                (self.repair, r, stats.repair),
-            ):
-                weights.reward(k, score)
-                op = ops[weights.names[k]]
-                op.uses += 1
-                if outcome is not None:
-                    setattr(op, outcome, getattr(op, outcome) + 1)
-            if iteration % alns.segment == 0:
-                self.destroy.adapt()
-                self.repair.adapt()
-                elapsed = time.perf_counter() - self.started
-                stats.trace.append(
-                    (iteration, elapsed, self.current_cost, self.best_cost, self.temperature)
-                )
-            if iteration < horizon:
-                self.temperature *= cooling
 
         stats.stopped_by = reason
         for weights, ops in ((self.destroy, stats.destroy), (self.repair, stats.repair)):
             for name, w in zip(weights.names, weights.weights, strict=True):
                 ops[name].weight = w
-        stats.iterations = iteration
+        stats.iterations = self.iteration
         stats.seconds = time.perf_counter() - self.started
         return self.best.to_solution()
 
-    def accept(self, candidate: Working, iteration: int) -> str | None:
-        """Update current and best; return ``new_best``, ``improved``, ``accepted`` or None."""
+    def fleet_stage(self) -> None:
+        """Remove one route at a time and search until its orders fit in the rest.
+
+        Each success replaces the best solution, which has a vehicle fewer and as many
+        unassigned orders as before. After a failure the next attempt removes another
+        route of the same solution. The stage ends when every route has failed, at its
+        share of the budget, or when one vehicle is left.
+        """
+        alns = self.alns
+        fleet_iterations = (
+            None if alns.max_iterations is None else int(alns.fleet_share * alns.max_iterations)
+        )
+        fleet_deadline = (
+            None if self.limit is None else self.started + alns.fleet_share * self.limit
+        )
+
+        def over_budget() -> bool:
+            if fleet_iterations is not None and self.iteration >= fleet_iterations:
+                return True
+            if fleet_deadline is not None and time.perf_counter() >= fleet_deadline:
+                return True
+            return self.stop_reason(self.iteration, 0) is not None
+
+        fleet = self.stats.fleet = FleetStats()
+        complete, complete_cost = self.best, self.best_cost
+        self.start_cooling(complete, fleet_iterations or alns.cooling_iterations)
+        self.in_fleet_stage = True
+        tried: set[int] = set()
+        while True:
+            if complete.vehicles <= 1:
+                fleet.stopped_by = "one vehicle"
+                break
+            if over_budget():
+                fleet.stopped_by = "budget"
+                break
+            r = self.route_to_remove(complete, tried)
+            if r is None:
+                fleet.stopped_by = "every route failed"
+                break
+            tried.add(r)
+            fleet.attempts += 1
+            if self.attempt(complete, r, over_budget):
+                complete, complete_cost = self.record_best(self.best, self.best_cost)
+                tried = set()
+                fleet.removed += 1
+        fleet.iterations = self.iteration
+        fleet.seconds = time.perf_counter() - self.started
+        self.in_fleet_stage = False
+        self.ctx.max_vehicles = None
+        self.best = self.current = complete
+        self.best_cost = self.current_cost = complete_cost
+        self.destroy = _Weights(self.destroy.names, alns.reaction)
+        self.repair = _Weights(self.repair.names, alns.reaction)
+
+    def attempt(self, complete: Working, r: int, over_budget: Callable[[], bool]) -> bool:
+        """Remove route ``r`` of ``complete`` and search with the fleet capped at the
+        vehicles left until its orders fit; whether they did. The attempt gives up after
+        ``fleet_patience`` iterations without fewer unassigned orders, or when
+        ``over_budget()``. ``self.best`` is the attempt's best solution."""
+        idx = self.instance.nodes
+        target = len(complete.unassigned)
+        partial = complete.copy()
+        partial.remove(idx.order[n] for n in complete.routes[r].path[1:-1] if not n & 1)
+        self.ctx.max_vehicles = partial.vehicles
+        self.best = self.current = partial
+        self.best_cost = self.current_cost = partial.cost(self.objective)
+        lowest, since = len(partial.unassigned), 0
+        while len(self.best.unassigned) > target:
+            if since >= self.alns.fleet_patience or over_budget():
+                return False
+            self.iterate()
+            if len(self.best.unassigned) < lowest:
+                lowest, since = len(self.best.unassigned), 0
+            else:
+                since += 1
+        return True
+
+    def route_to_remove(self, sol: Working, tried: set[int]) -> int | None:
+        """The route with the fewest stops, ties broken at random; after a failed
+        attempt, a random route not tried yet, or None when every route was tried."""
+        sizes = {r: len(route) for r, route in enumerate(sol.routes) if len(route)}
+        if not tried:
+            fewest = min(sizes.values())
+            return self.rng.choice([r for r, n in sizes.items() if n == fewest])
+        left = [r for r in sizes if r not in tried]
+        return self.rng.choice(left) if left else None
+
+    def start_cooling(self, sol: Working, horizon: int) -> None:
+        """Start a temperature schedule from ``sol`` that cools over ``horizon`` iterations."""
+        self.horizon = self.iteration + horizon
+        self.cooling = self.alns.end_ratio ** (1 / horizon) if horizon > 0 else 1.0
+        self.temperature = self.alns.start_worse * sol.distance / math.log(2) or 1e-9
+
+    def iterate(self) -> str | None:
+        """One destroy, repair and acceptance step; return the outcome as :meth:`accept`."""
+        alns, stats, rng = self.alns, self.stats, self.rng
+        self.iteration += 1
+        d, r = self.destroy.draw(rng), self.repair.draw(rng)
+        candidate = self.current.copy()
+        q = rng.randint(self.q_low, self.q_high)
+        candidate.remove(alns.destroy[d](candidate, self.ctx, q))
+        alns.repair[r](candidate, self.ctx)
         cost = candidate.cost(self.objective)
-        if cost < self.best_cost - IMPROVEMENT:
-            if self.alns.local_search:
-                candidate = self.alns.improve(candidate)
-                cost = candidate.cost(self.objective)
+        outcome = self.accept(cost)
+        score = self.score(outcome, candidate)
+        if outcome == "new_best":
+            if not self.in_fleet_stage:  # fleet-stage bests are partial until they succeed
+                candidate, cost = self.record_best(candidate, cost)
             self.best, self.best_cost = candidate, cost
+        if outcome is not None:
             self.current, self.current_cost = candidate, cost
-            self.stats.best = self.snapshot(candidate, iteration)
-            self.stats.best_history.append(self.stats.best)
+        for weights, k, ops in (
+            (self.destroy, d, stats.destroy),
+            (self.repair, r, stats.repair),
+        ):
+            weights.reward(k, score)
+            op = ops[weights.names[k]]
+            op.uses += 1
+            if outcome is not None:
+                setattr(op, outcome, getattr(op, outcome) + 1)
+        if self.iteration % alns.segment == 0:
+            self.destroy.adapt()
+            self.repair.adapt()
+            elapsed = time.perf_counter() - self.started
+            stats.trace.append(
+                (self.iteration, elapsed, self.current_cost, self.best_cost, self.temperature)
+            )
+        if self.iteration < self.horizon:
+            self.temperature *= self.cooling
+        return outcome
+
+    def accept(self, cost: float) -> str | None:
+        """Judge a candidate of ``cost``: ``new_best``, ``improved``, ``accepted`` or None."""
+        if cost < self.best_cost - IMPROVEMENT:
             return "new_best"
         if cost < self.current_cost - IMPROVEMENT:
-            outcome = "improved"
-        elif self.rng.random() < math.exp(-(cost - self.current_cost) / self.temperature):
-            outcome = "accepted"
-        else:
-            return None
-        self.current, self.current_cost = candidate, cost
-        return outcome
+            return "improved"
+        if self.rng.random() < math.exp(-(cost - self.current_cost) / self.temperature):
+            return "accepted"
+        return None
+
+    def record_best(self, candidate: Working, cost: float) -> tuple[Working, float]:
+        """Polish a new best solution by local search and record it."""
+        if self.alns.local_search:
+            candidate = self.alns.improve(candidate)
+            cost = candidate.cost(self.objective)
+        self.stats.best = self.snapshot(candidate, self.iteration)
+        self.stats.best_history.append(self.stats.best)
+        return candidate, cost
 
     def score(self, outcome: str | None, candidate: Working) -> float:
         """Segment score: new best always counts; the others only for unseen solutions."""

@@ -84,8 +84,35 @@ on lr204 about 5 times faster (10.8 s to 2.2 s), with exactly the same solutions
   new best, whichever comes first.
 
 `ALNS.last_stats` reports what a run did: iterations, the stopping reason, every new
-best with its time, a trace per segment (current and best cost, temperature), and per
-operator its uses, new bests, improvements, acceptances and final weight.
+best with its time, a trace per segment (current and best cost, temperature), per
+operator its uses, new bests, improvements, acceptances and final weight, and for
+`alns-vehicles` what the fleet stage did.
+
+## Fleet-minimization stage
+
+Under the hierarchical objective, a solution with an unassigned order is worse than
+any complete one, so the search above cannot pass through the partial solutions that
+getting rid of a route needs: it only saves a vehicle when one destroy and repair
+happen to empty a route in a single step. `alns-vehicles` therefore starts with a
+separate stage, as in Ropke and Pisinger (2006):
+
+1. Remove the route with the fewest stops (ties broken at random) and cap the fleet at
+   the vehicles left: repairs may not open a route beyond the cap.
+2. Run the usual iterations on that partial solution until the unassigned orders are
+   back to where they were before the removal (zero on Li & Lim; an order that fits
+   no route stays unassigned). The objective is unchanged, so an attempt prefers
+   fewer unassigned orders, then fewer vehicles, then less distance.
+3. On success, polish the result with local search, keep it as the best solution and
+   go back to step 1. An attempt fails after `fleet_patience` (1000) iterations
+   without fewer unassigned orders; the next attempt then removes another route of
+   the same solution, chosen at random among those not tried yet.
+
+The stage gets at most `fleet_share` (0.5) of the time limit and of `max_iterations`,
+and ends early when every route has failed or one vehicle is left. An attempt still
+running when the share is used up is dropped. The distance stage then runs the search
+described above from the stage's result, with a fresh temperature schedule and fresh
+operator weights, for the rest of the budget. Under an iteration limit both stages count
+iterations, so a seed still gives the same run. Plain `alns` has no fleet stage.
 
 ## Tuning
 
@@ -117,6 +144,62 @@ distance for vehicles. Running the 1000-iteration configuration twice gave the s
 numbers, so timing noise under a time limit is small next to these differences; seed
 noise is not, and differences below about 0.2% should not be read as real.
 
+### Fleet stage
+
+The fleet stage was tuned the same way for `alns-vehicles`, on lc1_2_3, lc1_2_7,
+lc2_2_2, lc2_2_6, lr1_2_4, lr1_2_10, lr2_2_3, lr2_2_9, lrc1_2_2, lrc1_2_6, lrc2_2_4
+and lrc2_2_8 (2 seeds, 30 s, 6 runs at a time). The fewest vehicles any run found add
+up to 120. Distance is compared two ways: with the shortest solution any configuration
+found, and with the shortest found with the same number of vehicles, which separates
+longer routes caused by saving a vehicle from a weaker distance search.
+
+| Configuration | Vehicles (12 instances) | Distance gap | Gap at the same vehicles |
+| --- | ---: | ---: | ---: |
+| Share 0.5, patience 1000 (chosen) | 120.5 | +5.88% | +3.89% |
+| Share 0.75, patience 1000 | 120.5 | +7.20% | +5.22% |
+| Share 0.4, patience 1000 | 121.0 | +4.22% | +2.42% |
+| Share 0.5, patience 500 | 121.0 | +5.74% | +3.92% |
+| Share 0.75, patience 500 | 121.0 | +5.91% | +4.10% |
+| Share 0.5, patience 1000, random route | 121.0 | +6.04% | +4.34% |
+| Share 0.5, patience 500, random route | 121.0 | +6.05% | +4.35% |
+| Share 0.25, patience 500 | 121.5 | +3.32% | +2.18% |
+| Share 0.25, patience 1000 | 121.5 | +3.85% | +2.70% |
+| Share 0.5, patience 250 | 121.5 | +5.18% | +3.93% |
+| Share 0.75, patience 250 | 121.5 | +6.70% | +5.44% |
+| Share 0.25, patience 250 | 122.0 | +2.84% | +1.87% |
+| No fleet stage | 123.0 | +2.52% | +1.72% |
+
+Every fleet stage saves vehicles, and the larger its share, the more it saves and the
+less time is left to shorten the routes. On these instances 30 s is only 300 to 2000
+iterations, so most stages end at their share of the time, not by patience, and
+removing the smallest route works as well as a random one. Share 0.5 with patience
+1000 has the fewest vehicles and is never worse on vehicles than no fleet stage on
+any instance and seed; share 0.4 is shorter at the same vehicles but loses a vehicle
+to no fleet stage on lrc1_2_2 with one seed. Vehicles come first under this
+objective, so 0.5 was chosen. The cost is distance: on lr2_2_3, where 30 s is about
+320 iterations, some runs end with as many vehicles as without the stage but 25%
+longer routes.
+
+A rerun of Li & Lim 100 with this setting (404.3 vehicles against 407) still lost a
+vehicle on two instances with one seed. On lr112 the stage ended at the first failed
+attempt with most of its share unused; on lr207 the attempt that would have saved the
+vehicle was still running when the share ran out (alone on the machine it succeeds
+at 12 s of 15). Two changes were then tried on the 200-task instances, with 4 seeds;
+gaps are to the best solutions of this round, so they do not compare with the table
+above:
+
+| Configuration | Vehicles (12 instances) | Distance gap | Gap at the same vehicles |
+| --- | ---: | ---: | ---: |
+| Retry another route after a failure (chosen) | 120.5 | +3.26% | +2.64% |
+| As tuned above, ending at the first failure | 120.8 | +3.31% | +2.79% |
+| Let the attempt running at the end of the share finish | 120.0 | +11.00% | +10.07% |
+| Both | 120.0 | +11.00% | +10.07% |
+
+Retrying uses the rest of the share and fixes the lrc1_2_2 run that lost a vehicle.
+Letting an attempt run past the share saves half a vehicle more, but on these
+instances an attempt can take most of the run, leaving the distance stage almost no
+time.
+
 ## OR-Tools adapter
 
 The routing model uses dispatchlab's node numbering, one vehicle per driver, distance
@@ -145,7 +228,11 @@ until it passes, and dropped orders are put back by cheapest insertion.
 - Every repair operator, after any destroy, gives a solution that passes the checker;
   the regret choice rule, the shared empty route for identical drivers and the
   lexicographic weights are tested directly.
-- The same seed gives the same solution and the same statistics.
+- The same seed gives the same solution and the same statistics, with and without
+  the fleet stage.
+- Repairs never open a route beyond the fleet cap. The fleet stage removes routes
+  until one is left when everything fits in one, and stops at its share of the budget
+  and at its patience.
 - OR-Tools solutions pass the checker on random instances. These tests skip when the
   `ortools` extra is not installed; CI runs them in a separate job with it.
 
@@ -165,22 +252,26 @@ Ryzen 7 5700U (8 cores). Full reports:
 | greedy | 592 | 2 | 2 | +71.7% | - |
 | ls | 488 | 9 | 7 | +12.8% | -31.8% |
 | alns | 416.3 | 41.7 | 39 to 42 | -0.2% (-0.3% to -0.1%) | -39.0% |
-| alns-vehicles | 407 | 51 | 46 | +0.8% (+0.4% to +1.1%) | -38.4% |
-| ortools | 448 | 24 | 15 | +4.4% | -36.3% |
-| ortools-vehicles | 431 | 33 | 15 | +5.7% | -35.6% |
+| alns-vehicles | 403.7 | 54.3 | 46 to 49 | +1.0% (+0.7% to +1.2%) | -38.2% |
+| ortools | 447 | 24 | 15 | +4.4% | -36.3% |
+| ortools-vehicles | 431 | 33 | 16 | +5.7% | -35.6% |
 
 "At BKS" counts instances matching both the best known vehicles and distance (within
 0.01). Ranges are over seeds. Every run of every solver passes the checker.
 
-- `alns-vehicles` matches the best known solution exactly on 46 of 56 instances with
-  every seed, and on 48 with at least one. It needs 5 vehicles more than the best known
-  solutions in all, against 29 for `ortools-vehicles` and 86 for local search.
+- `alns-vehicles` matches the best known solution exactly on 44 of 56 instances with
+  every seed, and on 50 with at least one. It needs 1.7 vehicles more than the best
+  known solutions in all, against 29 for `ortools-vehicles` and 86 for local search.
+  Before the fleet stage it needed 5 (407 vehicles, 46 instances at the best known
+  solution per seed); it now reaches the best known vehicle count on every instance
+  with at least one seed except lrc202.
 - `alns` minimizes distance only. It is 0.2% shorter than the best known solutions on
   average because it uses 14 more vehicles; where its vehicle count matches, its
   routes are 0.2% longer.
 - OR-Tools with guided local search does well on the clustered lc instances (3
   vehicles over the best known in all, as many as `alns`) but trails on the random and
-  mixed ones: 23 and 20 extra vehicles on lr and lrc, against 5.7 and 5.7 for `alns`.
+  mixed ones: 22 and 20 extra vehicles on lr and lrc, against 5.7 and 5.7 for `alns`
+  and 0.7 and 1 for `alns-vehicles`.
 - No ALNS run is worse than local search by vehicles then distance. They tie on 7 to 9
   easy instances where local search already finds the best known solution or close to
   it; everywhere else ALNS is better.
@@ -191,32 +282,35 @@ Ryzen 7 5700U (8 cores). Full reports:
 | --- | ---: | ---: | ---: |
 | greedy | 55 | 1 | - |
 | ls | 54 | 1 | -15.5% |
-| alns | 49.3 | 1 | -26.4% |
-| alns-vehicles | 41 | 1 | -25.7% |
-| ortools | 55 | 1 | -16.3% |
-| ortools-vehicles | 52 | 1 | -14.2% |
+| alns | 49 | 1 | -26.4% |
+| alns-vehicles | 40.7 | 1 | -23.9% |
+| ortools | 54 | 1 | -16.4% |
+| ortools-vehicles | 52 | 1 | -14.1% |
 
 One order of instance s10 fits no route for any solver. On city instances
-`alns-vehicles` saves 8 vehicles over `alns` at little cost in distance (25.7% below
-greedy instead of 26.4%), since drivers have room to spare. The OR-Tools numbers are biased against it: with breaks the two models
-disagree (see above), and 3 to 9 of the 60 orders per instance failed dispatchlab's
-check and had to be reinserted by cheapest insertion.
+`alns-vehicles` saves 8.3 vehicles over `alns` at some cost in distance (23.9% below
+greedy instead of 26.4%), since drivers have room to spare. Before the fleet stage it
+used 41 vehicles at 25.7% below greedy: the stage saves one vehicle on one seed of s8
+and leaves less time to shorten the routes. The OR-Tools numbers are biased against it:
+with breaks the two models disagree (see above), and 3 to 9 of the 60 orders per
+instance failed dispatchlab's check and had to be reinserted by cheapest insertion.
 
 ## Where ALNS is weaker
 
-- Fleet minimization. `alns-vehicles` never reaches the best known vehicle count on
-  lr110, lr202, lr211 and lrc202, and misses it with one seed on lc109, lr104 and lr112.
-  The hierarchical objective makes every intermediate state with an unassigned order
-  worse than any complete one, so the search cannot pass through the partial solutions
-  that removing a route needs. Ropke and Pisinger use a separate first stage that
-  removes a whole route and searches until its orders fit into the remaining ones;
-  that is the obvious next step.
-- Distance after a vehicle is saved. Once `alns-vehicles` removes a vehicle late in the
-  run, the temperature is already low and the distance rarely recovers: on lrc203 two
-  seeds end at 3 vehicles with distance 26% and 25% above the best known solution,
-  while the third seed matches it. Its seed spread (1.7% of the best known distance on
-  average, 31% at worst) is much wider than for `alns` (0.4%, 9%). Reheating when the
-  vehicle count drops would likely help.
+- Fleet minimization. With the fleet stage, `alns-vehicles` still never reaches the
+  best known vehicle count on lrc202 (4 instead of 3), and misses it with one seed on
+  lr112 and lr211. An attempt still running when the stage's share of the time runs
+  out is dropped, so a busy machine can cost a vehicle (lr207 lost one this way with one
+  seed in an earlier benchmark run).
+- Distance after a vehicle is saved. The fleet stage takes half of the time, so the
+  distance stage has less time to shorten routes that the vehicle search left long:
+  the mean gap is +1.0% instead of +0.8% before the stage. lrc203 ends at the best
+  known 3 vehicles with distance 24% to 26% above the best known solution with every
+  seed, as do one seed each of lr209 (+26%) and lrc206 (+19%). The seed spread (1.0%
+  of the best known distance on average, 26% at worst) is narrower than before the
+  fleet stage (1.7%, 31%) but still wider than for `alns` (0.4%, 9%). Reheating when
+  the vehicle count drops (#15), or giving the distance stage a longer schedule, would
+  likely help.
 - Speed. ALNS is pure Python and runs about 2000 to 7700 iterations in 30 s on the
   100-task instances measured, and 400 to 2000 on the 200-task ones. Local search gives
   a +12.8% answer in 0.25 s per instance; for a quick plan it is the better choice.

@@ -17,6 +17,8 @@ class Context:
     rng: random.Random
     noise: float = 0.025
     """Noise added to insertion costs by noisy repairs, as a fraction of the longest leg."""
+    max_vehicles: int | None = None
+    """Repairs open no route beyond this many vehicles; None for no cap."""
     max_dist: float = field(init=False)
     group: tuple[int, ...] = field(init=False)
     """For each driver, the first driver identical to it (same depots, shift, breaks and
