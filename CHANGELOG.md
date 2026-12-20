@@ -17,6 +17,14 @@ All notable changes to dispatchlab are listed here. The format follows
   times came only from straight-line distances. It uses the standard library's HTTP
   client, so no new dependency or extra is needed.
 - `--osrm-profile` for the profile name in OSRM request URLs.
+- Fleet-minimization stage for `alns-vehicles` (#14), as in Ropke and Pisinger (2006):
+  it removes the route with the fewest stops, caps the fleet at the vehicles left and
+  searches until the removed orders fit again, retrying with another route after a
+  failure. It gets up to half of the time or iteration budget (`fleet_share`,
+  `fleet_patience`); `ALNS.last_stats.fleet` reports what it did. On Li & Lim 100 with
+  30 s and 3 seeds, `alns-vehicles` now needs 403.7 vehicles instead of 407 (best known:
+  402), no instance uses more vehicles, and the mean distance gap goes from +0.8% to
+  +1.0%. Repairs take a vehicle cap (`Context.max_vehicles`).
 
 ### Changed
 
