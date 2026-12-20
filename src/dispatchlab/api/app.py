@@ -31,6 +31,7 @@ from dispatchlab.api.schemas import (
 )
 from dispatchlab.api.settings import Settings
 from dispatchlab.feasibility.export import ReportSummary
+from dispatchlab.matrix import OsrmError
 
 DESCRIPTION = """\
 Solve pickup and delivery problems with time windows, and check solutions.
@@ -42,6 +43,9 @@ kilograms and volumes cubic meters.
 
 INVALID: dict[int | str, dict[str, Any]] = {
     422: {"model": ValidationErrorResponse, "description": "Invalid or too large input"}
+}
+OSRM_FAILED: dict[int | str, dict[str, Any]] = {
+    502: {"model": ErrorResponse, "description": "The OSRM server failed to build the matrix"}
 }
 
 
@@ -70,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(service.InputError, _input_error)
+    app.add_exception_handler(OsrmError, _osrm_error)
 
     @app.get("/health", tags=["service"])
     def health() -> Health:
@@ -99,7 +104,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             osrm=settings.osrm_url is not None,
         )
 
-    @app.post("/check", tags=["solve"], responses=INVALID)
+    @app.post("/check", tags=["solve"], responses={**INVALID, **OSRM_FAILED})
     async def check(request: CheckRequest) -> ReportSummary:
         """Check a solution against its problem.
 
@@ -107,13 +112,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         violation. Only malformed input is answered with 422.
         """
         service.check_size(request.problem, settings)
-        return await run_in_threadpool(_check, request)
+        service.check_travel(request.problem, request.travel, settings)
+        return await run_in_threadpool(_check, request, settings)
 
     @app.post(
         "/solve",
         tags=["solve"],
         responses={
             **INVALID,
+            **OSRM_FAILED,
             504: {"model": ErrorResponse, "description": "The solve took too long"},
         },
     )
@@ -124,7 +131,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         Solves that need more than the server's maximum belong in `POST /jobs`.
         """
         time_limit = service.solve_time_limit(request, settings, job=False)
-        future = solve_pool.submit(_solve, request, time_limit)
+        future = solve_pool.submit(_solve, request, time_limit, settings)
         try:
             return await asyncio.wait_for(asyncio.wrap_future(future), settings.solve_timeout)
         except TimeoutError:
@@ -142,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             200: {"content": {"text/html": {}}, "description": "The map as an HTML page"},
             **INVALID,
             501: {"model": ErrorResponse, "description": "The viz extra is not installed"},
+            **OSRM_FAILED,
         },
     )
     async def draw_map(request: MapRequest) -> HTMLResponse:
@@ -151,9 +159,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         (`DISPATCHLAB_OSRM_URL`), and are straight lines otherwise.
         """
         service.check_size(request.problem, settings)
+        service.check_travel(request.problem, request.travel, settings)
         if not service.maps_available():
             raise HTTPException(501, "maps need the viz extra, which this server does not have")
-        html = await run_in_threadpool(service.render_map, request, settings.osrm_url)
+        html = await run_in_threadpool(service.render_map, request, settings)
         return HTMLResponse(html)
 
     @app.post(
@@ -173,7 +182,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         """
         time_limit = service.solve_time_limit(request, settings, job=True)
         try:
-            job = jobs.submit(lambda: _solve(request, time_limit))
+            job = jobs.submit(lambda: _solve(request, time_limit, settings))
         except QueueFullError as exc:
             raise HTTPException(429, str(exc)) from None
         response.headers["Location"] = f"/jobs/{job.id}"
@@ -194,13 +203,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     return app
 
 
-def _solve(request: SolveRequest, time_limit: float) -> SolveResponse:
-    instance = service.build_instance(request.problem, request.travel)
+def _solve(request: SolveRequest, time_limit: float, settings: Settings) -> SolveResponse:
+    instance = service.build_instance(request.problem, request.travel, settings)
     return service.solve(instance, request, time_limit)
 
 
-def _check(request: CheckRequest) -> ReportSummary:
-    instance = service.build_instance(request.problem, request.travel)
+def _check(request: CheckRequest, settings: Settings) -> ReportSummary:
+    instance = service.build_instance(request.problem, request.travel, settings)
     return service.check(instance, request.solution)
 
 
@@ -220,3 +229,8 @@ async def _validation_error(_: Request, exc: Exception) -> JSONResponse:
 async def _input_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, service.InputError)
     return _errors([ErrorItem(loc=exc.loc, msg=exc.msg, type="value_error")])
+
+
+async def _osrm_error(_: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, OsrmError)
+    return JSONResponse(ErrorResponse(detail=str(exc)).model_dump(mode="json"), status_code=502)

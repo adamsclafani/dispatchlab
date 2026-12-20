@@ -35,7 +35,8 @@ class Settings:
     keep_finished_jobs: int = 100
     """Finished jobs kept for ``GET /jobs/{id}``; the oldest are dropped first."""
     osrm_url: str | None = None
-    """OSRM server for road geometry on maps, e.g. ``http://osrm:5000``."""
+    """OSRM server, e.g. ``http://osrm:5000``: road geometry on maps, and road travel
+    matrices for requests with ``"travel": {"matrix": "osrm"}``."""
 
     def __post_init__(self) -> None:
         for f in fields(self):
