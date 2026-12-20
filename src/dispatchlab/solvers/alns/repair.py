@@ -27,14 +27,23 @@ class RepairOperator(Protocol):
         ...
 
 
+def at_cap(sol: Working, ctx: Context) -> bool:
+    """Whether ``sol`` uses as many vehicles as ``ctx.max_vehicles`` allows."""
+    return ctx.max_vehicles is not None and sol.vehicles >= ctx.max_vehicles
+
+
 def candidate_routes(sol: Working, ctx: Context) -> list[int]:
-    """Every non-empty route, and one empty route per group of identical drivers."""
+    """Every non-empty route, and one empty route per group of identical drivers.
+
+    Empty routes are left out when the fleet is at ``ctx.max_vehicles``.
+    """
     seen: set[int] = set()
     out = []
+    capped = at_cap(sol, ctx)
     for r, route in enumerate(sol.routes):
         if len(route):
             out.append(r)
-        elif ctx.group[r] not in seen:
+        elif not capped and ctx.group[r] not in seen:
             seen.add(ctx.group[r])
             out.append(r)
     return out
@@ -51,6 +60,26 @@ def _best(sol: Working, ctx: Context, order: int, r: int, noisy: bool) -> Insert
         amount = ctx.noise * ctx.max_dist
         cost = max(0.0, cost + ctx.rng.uniform(-amount, amount))
     return Insertion(cost, r, found[1], found[2])
+
+
+def _opened(
+    sol: Working, ctx: Context, r: int, pending: list[int], table: dict[int, dict[int, Insertion]]
+) -> list[int]:
+    """After route ``r`` was opened: the empty route that becomes a candidate, if any.
+
+    That is the next empty route of the same group, unless the fleet is now at its cap,
+    in which case every empty-route option is dropped from ``table`` instead.
+    """
+    if at_cap(sol, ctx):
+        for o in pending:
+            options = table[o]
+            for e in [e for e in options if not len(sol.routes[e])]:
+                del options[e]
+        return []
+    group = ctx.group[r]
+    empty = (e for e, route in enumerate(sol.routes) if not len(route) and ctx.group[e] == group)
+    spare = next(empty, None)
+    return [] if spare is None else [spare]
 
 
 class RegretInsertion:
@@ -90,17 +119,8 @@ class RegretInsertion:
             pending.remove(order)
             del table[order]
             changed = [ins.route]
-            if was_empty:  # the next identical empty route, if any, becomes a candidate
-                spare = next(
-                    (
-                        r
-                        for r, route in enumerate(sol.routes)
-                        if not len(route) and ctx.group[r] == ctx.group[ins.route]
-                    ),
-                    None,
-                )
-                if spare is not None:
-                    changed.append(spare)
+            if was_empty:
+                changed += _opened(sol, ctx, ins.route, pending, table)
             for o in pending:
                 options = table[o]
                 for r in changed:

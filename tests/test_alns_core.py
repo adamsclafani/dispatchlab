@@ -85,6 +85,31 @@ def test_remove_then_repair_stays_feasible_and_complete(
 
 @pytest.mark.parametrize("repair", REPAIRS, ids=lambda r: r.name)
 @PROPERTY
+@given(instance=instances, data=st.data())
+def test_repair_respects_the_vehicle_cap(
+    repair: RegretInsertion, instance: Instance, data: st.DataObject
+) -> None:
+    ctx = context(instance, hierarchical=data.draw(st.booleans()), seed=data.draw(st.integers()))
+    sol = greedy_working(ctx)
+    assigned = sorted(sol.order_route())
+    removed = data.draw(st.lists(st.sampled_from(assigned), unique=True)) if assigned else []
+    sol.remove(removed)
+    before = sol.vehicles
+    ctx.max_vehicles = data.draw(st.integers(0, instance.nodes.n_drivers))
+    repair(sol, ctx)
+    assert_valid(ctx, sol)
+    assert sol.vehicles <= max(before, ctx.max_vehicles)
+    # Whatever is left fits in no used route, nor in an empty one while below the cap.
+    idx = instance.nodes
+    open_ok = sol.vehicles < ctx.max_vehicles
+    for o in sol.unassigned:
+        for route in sol.routes:
+            if len(route) or open_ok:
+                assert next(route.pair_insertions(idx.pickup(o), idx.delivery(o)), None) is None
+
+
+@pytest.mark.parametrize("repair", REPAIRS, ids=lambda r: r.name)
+@PROPERTY
 @given(instance=instances)
 def test_repair_builds_a_solution_from_scratch(repair: RegretInsertion, instance: Instance) -> None:
     ctx = context(instance)
@@ -120,6 +145,8 @@ def test_identical_drivers_share_one_empty_candidate_route() -> None:
     assert candidate_routes(sol, ctx) == [0, 2]
     sol.insert(0, 0, 0, 0)
     assert candidate_routes(sol, ctx) == [0, 1, 2]
+    ctx.max_vehicles = 1
+    assert candidate_routes(sol, ctx) == [0]
 
 
 def test_regret_choice_rule() -> None:
