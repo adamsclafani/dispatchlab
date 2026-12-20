@@ -1,3 +1,5 @@
+import itertools
+import math
 from pathlib import Path
 
 import pytest
@@ -44,11 +46,21 @@ def tangled() -> Instance:
 
 @pytest.mark.parametrize("hierarchical", [False, True])
 @PROPERTY
-@given(instance=instances, seed=st.integers(0, 1000), local_search=st.booleans())
+@given(
+    instance=instances,
+    seed=st.integers(0, 1000),
+    local_search=st.booleans(),
+    reheat_after=st.sampled_from([None, 5]),
+)
 def test_solutions_pass_the_checker_and_never_lose_to_the_start(
-    hierarchical: bool, instance: Instance, seed: int, local_search: bool
+    hierarchical: bool, instance: Instance, seed: int, local_search: bool, reheat_after: int | None
 ) -> None:
-    alns = ALNS(hierarchical=hierarchical, max_iterations=40, local_search=local_search)
+    alns = ALNS(
+        hierarchical=hierarchical,
+        max_iterations=40,
+        local_search=local_search,
+        reheat_after=reheat_after,
+    )
     solution = alns.solve(instance, seed=seed)
     report = check_solution(instance, solution)
     assert report.is_feasible, [v.message for v in report.violations]
@@ -76,6 +88,12 @@ def test_solutions_pass_the_checker_and_never_lose_to_the_start(
     assert costs == sorted(costs, reverse=True)
     assert stats.best is not None
     assert stats.best.distance == pytest.approx(cost.distance)
+    if not hierarchical:
+        assert stats.reheats == []
+    reheats = [r.iteration for r in stats.reheats]
+    assert reheats == sorted(reheats)
+    assert all(0 <= i <= stats.iterations for i in reheats)
+    assert all(r.temperature > 0 for r in stats.reheats)
 
 
 @pytest.mark.parametrize("hierarchical", [False, True])
@@ -83,7 +101,7 @@ def test_same_seed_same_run(hierarchical: bool) -> None:
     inst = Instance.build(load_instance(LILIM / "lr101.txt").problem)
     runs = []
     for _ in range(2):
-        alns = ALNS(hierarchical=hierarchical, max_iterations=40, segment=10)
+        alns = ALNS(hierarchical=hierarchical, max_iterations=40, segment=10, reheat_after=10)
         solution = alns.solve(inst, seed=7)
         stats = alns.last_stats
         assert stats is not None
@@ -93,9 +111,10 @@ def test_same_seed_same_run(hierarchical: bool) -> None:
         if stats.fleet is not None:
             f = stats.fleet
             fleet = (f.attempts, f.removed, f.iterations, f.stopped_by)
-        runs.append((solution, trace, fleet))
+        runs.append((solution, trace, fleet, stats.reheats))
     assert runs[0] == runs[1]
     assert (runs[0][2] is not None) == hierarchical
+    assert bool(runs[0][3]) == hierarchical
 
 
 def test_beats_local_search_on_a_li_lim_instance() -> None:
@@ -207,6 +226,90 @@ def test_no_fleet_stage_without_the_hierarchical_objective() -> None:
         assert alns.last_stats.fleet is None
     with pytest.raises(ValueError, match="fleet_share"):
         ALNS(fleet_share=1.5)
+
+
+def one_route_each(n: int) -> tuple[Instance, Given]:
+    """n orders along a line that fit in one route, each given its own route."""
+    inst = line_instance(
+        [order(f"o{k}", k / 10, k / 10 + 0.05) for k in range(n)],
+        [driver(f"d{k}") for k in range(n)],
+    )
+    idx = inst.nodes
+    routes = [[idx.pickup(o), idx.delivery(o)] for o in range(n)]
+    return inst, Given(build_solution(inst, routes, []))
+
+
+def test_reheats_when_a_vehicle_is_saved() -> None:
+    inst, start = one_route_each(6)
+    # No fleet stage: the distance stage saves vehicles one destroy and repair at a time.
+    alns = ALNS(
+        hierarchical=True,
+        max_iterations=30,
+        local_search=False,
+        fleet_share=0.0,
+        construction=start,
+    )
+    alns.solve(inst)
+    stats = alns.last_stats
+    assert stats is not None
+    history = stats.best_history
+    drops = [b.iteration for a, b in itertools.pairwise(history) if b.vehicles < a.vehicles]
+    assert len(drops) >= 2
+    assert [(r.iteration, r.reason) for r in stats.reheats] == [(i, "vehicle saved") for i in drops]
+
+    # In the fleet stage the attempt after a success starts hot.
+    inst, start = one_route_each(4)
+    alns = ALNS(hierarchical=True, max_iterations=30, local_search=False, construction=start)
+    alns.solve(inst)
+    stats = alns.last_stats
+    assert stats is not None
+    assert stats.fleet is not None
+    assert (stats.fleet.removed, stats.fleet.stopped_by) == (2, "one vehicle")
+    # The second success leaves one vehicle, so no attempt follows it.
+    assert [(r.iteration, r.reason) for r in stats.reheats] == [(1, "vehicle saved")]
+
+    for alns in (
+        ALNS(
+            hierarchical=True,
+            max_iterations=30,
+            local_search=False,
+            fleet_share=0.0,
+            construction=start,
+            reheat_on_vehicle=False,
+        ),
+        ALNS(max_iterations=30, local_search=False, construction=start),
+    ):
+        alns.solve(inst)
+        assert alns.last_stats is not None
+        assert alns.last_stats.reheats == []
+
+
+def test_reheats_after_no_improvement() -> None:
+    inst = apart()
+    alns = ALNS(hierarchical=True, max_iterations=40, fleet_share=0.0, reheat_after=7)
+    alns.solve(inst)
+    stats = alns.last_stats
+    assert stats is not None
+    assert stats.reheats
+    assert {r.reason for r in stats.reheats} == {"no improvement"}
+    # Each reheat comes 7 iterations after the last new best or reheat, and restarts
+    # the temperature from the best solution, as at the start of the run.
+    bests = {b.iteration: b.distance for b in stats.best_history}
+    last, distance = 0, bests[0]
+    for reheat in stats.reheats:
+        found = [i for i in bests if last < i <= reheat.iteration]
+        if found:
+            last, distance = max(found), bests[max(found)]
+        assert reheat.iteration == last + 7
+        assert reheat.temperature == pytest.approx(0.05 * distance / math.log(2))
+        last = reheat.iteration
+
+    alns = ALNS(max_iterations=40, reheat_after=7)
+    alns.solve(inst)
+    assert alns.last_stats is not None
+    assert alns.last_stats.reheats == []
+    with pytest.raises(ValueError, match="reheat_after"):
+        ALNS(reheat_after=0)
 
 
 def test_segments_adapt_weights_and_record_a_trace() -> None:
