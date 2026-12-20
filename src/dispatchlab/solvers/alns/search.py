@@ -12,7 +12,7 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from dispatchlab.feasibility import IncrementalEvaluator
+from dispatchlab.feasibility import IncrementalEvaluator, RouteState
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
 from dispatchlab.solvers.alns.context import Context
@@ -315,7 +315,7 @@ class _Run:
         unassigned orders as before. The stage ends at the first failed attempt, at its
         share of the budget, or when one vehicle is left.
         """
-        alns, rng, idx = self.alns, self.rng, self.instance.nodes
+        alns, idx = self.alns, self.instance.nodes
         fleet_iterations = (
             None if alns.max_iterations is None else int(alns.fleet_share * alns.max_iterations)
         )
@@ -343,9 +343,7 @@ class _Run:
                 fleet.stopped_by = "budget"
                 break
             fleet.attempts += 1
-            sizes = {r: len(route) for r, route in enumerate(complete.routes) if len(route)}
-            fewest = min(sizes.values())
-            route = complete.routes[rng.choice([r for r, n in sizes.items() if n == fewest])]
+            route = self.route_to_remove(complete)
             partial = complete.copy()
             partial.remove(idx.order[n] for n in route.path[1:-1] if not n & 1)
             self.ctx.max_vehicles = partial.vehicles
@@ -373,6 +371,12 @@ class _Run:
         self.best_cost = self.current_cost = complete_cost
         self.destroy = _Weights(self.destroy.names, alns.reaction)
         self.repair = _Weights(self.repair.names, alns.reaction)
+
+    def route_to_remove(self, sol: Working) -> RouteState:
+        """The route with the fewest stops, ties broken at random."""
+        sizes = {r: len(route) for r, route in enumerate(sol.routes) if len(route)}
+        fewest = min(sizes.values())
+        return sol.routes[self.rng.choice([r for r, n in sizes.items() if n == fewest])]
 
     def start_cooling(self, sol: Working, horizon: int) -> None:
         """Start a temperature schedule from ``sol`` that cools over ``horizon`` iterations."""
