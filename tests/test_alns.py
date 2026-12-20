@@ -304,6 +304,18 @@ def test_reheats_after_no_improvement() -> None:
         assert reheat.temperature == pytest.approx(0.05 * distance / math.log(2))
         last = reheat.iteration
 
+    # Each reheat cools to end_ratio within its window. The trace (every iteration
+    # here) holds the temperature before that iteration's cooling step.
+    alns = ALNS(hierarchical=True, max_iterations=40, fleet_share=0.0, reheat_after=7, segment=1)
+    alns.solve(inst)
+    stats = alns.last_stats
+    assert stats is not None
+    temperature = {t[0]: t[4] for t in stats.trace}
+    for reheat in stats.reheats:
+        if reheat.iteration + 7 <= 40:
+            cooled = temperature[reheat.iteration + 7]
+            assert cooled == pytest.approx(reheat.temperature * 0.01 ** (6 / 7))
+
     alns = ALNS(max_iterations=40, reheat_after=7)
     alns.solve(inst)
     assert alns.last_stats is not None

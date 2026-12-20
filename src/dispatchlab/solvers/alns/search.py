@@ -144,8 +144,10 @@ class ALNS:
     temperature schedule from the best solution when that solution saves a vehicle
     (``reheat_on_vehicle``; in the fleet stage, before the attempt after a success) and,
     in the distance stage, after ``reheat_after`` iterations without a new best or
-    reheat. A saved vehicle usually leaves long routes, and a cold search rarely
-    shortens them.
+    reheat (off by default). A saved vehicle usually leaves long routes, and a cold
+    search rarely shortens them. A reheat after a saved vehicle cools over the usual
+    horizon; one after no improvement cools over ``reheat_after`` iterations, so the
+    search settles again before the next.
     """
 
     def __init__(
@@ -330,7 +332,7 @@ class _Run:
                     self.reheat("vehicle saved", alns.max_iterations)
                 vehicles = self.best.vehicles
             elif reheat_after is not None and since_reheat >= reheat_after:
-                self.reheat("no improvement", alns.max_iterations)
+                self.reheat("no improvement", alns.max_iterations, reheat_after)
                 since_reheat = 0
 
         stats.stopped_by = reason
@@ -444,10 +446,12 @@ class _Run:
         otherwise ``cooling_iterations``."""
         return self.alns.cooling_iterations if end is None else end - self.iteration
 
-    def reheat(self, reason: str, end: int | None) -> None:
-        """Restart the temperature schedule from the best solution and record it."""
+    def reheat(self, reason: str, end: int | None, horizon: int | None = None) -> None:
+        """Restart the temperature schedule from the best solution and record it. The
+        schedule cools over ``horizon`` iterations when given, but never past ``end``."""
         self.current, self.current_cost = self.best, self.best_cost
-        self.start_cooling(self.best, self.horizon_from(end))
+        left = self.horizon_from(end)
+        self.start_cooling(self.best, left if horizon is None else min(horizon, left))
         self.stats.reheats.append(Reheat(self.iteration, reason, self.temperature))
 
     def iterate(self) -> str | None:
