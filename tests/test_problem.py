@@ -35,9 +35,9 @@ def test_json_round_trip(tiny_problem: Problem, tmp_path: Path) -> None:
 def test_break_policy(tiny_problem_path: Path) -> None:
     raw = load_raw(tiny_problem_path)
     assert "break_policy" not in raw
-    assert Problem.model_validate(raw).break_policy == "earliest"
-    raw["break_policy"] = "flexible"
     assert Problem.model_validate(raw).break_policy == "flexible"
+    raw["break_policy"] = "earliest"
+    assert Problem.model_validate(raw).break_policy == "earliest"
     raw["break_policy"] = "latest"
     with pytest.raises(ValidationError, match="break_policy"):
         Problem.model_validate(raw)

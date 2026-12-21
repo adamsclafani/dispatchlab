@@ -173,11 +173,13 @@ def test_emptying_a_route_is_feasible_and_saves_its_distance() -> None:
 
 
 def test_join_waits_for_a_pending_break_to_settle() -> None:
-    # The break (window 1000-1200) is taken after the last stop. Moving o1's delivery
-    # later shifts the break, and the check must follow the suffix until it settles.
+    # Earliest policy: the break (window 1000-1200) is taken after the last stop. Moving
+    # o1's delivery later shifts the break, and the check must follow the suffix until
+    # it settles.
     inst = line_instance(
         [order("o1", 0.1, 0.2), order("o2", 0.3, 0.4, pw=(900, 2000))],
         [driver("d1", breaks=[(1000, 1200, 100)])],
+        break_policy="earliest",
     )
     idx = inst.nodes
     p1, d1, p2, d2 = idx.pickup(0), idx.delivery(0), idx.pickup(1), idx.delivery(1)
@@ -187,11 +189,12 @@ def test_join_waits_for_a_pending_break_to_settle() -> None:
 
 
 def test_a_break_waits_when_postponing_it_would_make_the_next_one_late() -> None:
-    # As in test_schedule: the second break (802-851) would be late if the first
-    # (801-1392) waited for the delivery, so both are taken at the pickup (#21).
+    # As in test_schedule (earliest policy): the second break (802-851) would be late if
+    # the first (801-1392) waited for the delivery, so both are taken at the pickup (#21).
     inst = line_instance(
         [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000)), order("o1", 1.3, 1.3)],
         [driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)])],
+        break_policy="earliest",
     )
     idx = inst.nodes
     p0, d0, p1, d1 = idx.pickup(0), idx.delivery(0), idx.pickup(1), idx.delivery(1)

@@ -25,7 +25,7 @@ class Problem(DomainModel):
     orders: tuple[Order, ...]
     vehicles: tuple[Vehicle, ...]
     drivers: tuple[Driver, ...]
-    break_policy: BreakPolicy = "earliest"
+    break_policy: BreakPolicy = "flexible"
     """Where drivers take their breaks: anywhere that keeps the route feasible
     (``"flexible"``) or as early as possible (``"earliest"``). See docs/conventions.md."""
 

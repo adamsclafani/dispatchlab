@@ -19,7 +19,7 @@ def _solution(stops: list[tuple[str, str]], driver_id: str = "d1") -> Solution:
 def test_feasible_route_is_summarized_stop_by_stop() -> None:
     instance = line_instance(
         [order("o1", 0.1, 0.3, pw=(200, 900), load={"weight_kg": 10, "volume_m3": 1})],
-        [driver("d1", breaks=[(0, 5000, 600)])],
+        [driver("d1", breaks=[(0, 100, 600)])],
     )
     sol = _solution([("o1", "pickup"), ("o1", "delivery")])
     summary = summarize(instance, check_solution(instance, sol))
@@ -33,8 +33,8 @@ def test_feasible_route_is_summarized_stop_by_stop() -> None:
     pickup, delivery = schedule.visits
     assert (pickup.order_id, pickup.kind) == ("o1", StopKind.PICKUP)
     assert delivery.kind is StopKind.DELIVERY
-    # The 600 s break is taken at the start depot, so the driver arrives at 700, after
-    # the window opened at 200.
+    # The 600 s break must start by 100 s, so it is taken on the way to the first stop
+    # and the driver arrives at 700, after the window opened at 200.
     assert schedule.breaks[0].after_stop == 0
     assert pickup.arrival == pytest.approx(700)
     assert (pickup.window.start, pickup.window.end) == (200, 900)

@@ -87,6 +87,7 @@ def test_replanning_with_overlapping_breaks_runs_a_plan_the_checker_accepts() ->
             driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)]),
             driver("d1", depot=1.8, shift=(732, 5915)),
         ],
+        break_policy="earliest",
     )
     sim = Simulator(inst, Replanner(inst), tick=150.0)
     sim.run()
@@ -160,6 +161,7 @@ def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     inst = line_instance(
         [order("o1", 0.1, 0.5, pickup_service_time=50), order("o2", 0.3, 0.4, release_time=120)],
         [driver("d1", breaks=[(100, 900, 30)]), driver("d2")],
+        break_policy="earliest",
     )
     seen: list[Residual] = []
 
@@ -179,7 +181,8 @@ def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     assert anchor.driver_id == "d1"
     assert anchor.delivery_window.end == 180
     assert o1.pickup == inst.problem.orders[0].pickup
-    # Free at 150 s, the open break is taken first, so the stand-in is due at 180 s.
+    # Free at 150 s, the open break is taken first (earliest policy), so the stand-in is
+    # due at 180 s.
     assert (o1.pickup_window.start, o1.pickup_window.end) == (180, 180)
     assert o1.pickup_service_time == 0
     assert o1.driver_id == "d1"
