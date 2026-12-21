@@ -102,9 +102,16 @@ class RouteSchedule:
         return self.end_arrival - self.start_time
 
 
+def break_order(driver: Driver) -> list[int]:
+    """A driver's declared break numbers in the order they are taken: by window start,
+    ties as declared. Every model of breaks (the scheduler, the simulator, the OR-Tools
+    adapter) takes them in this order."""
+    return sorted(range(len(driver.breaks)), key=lambda k: driver.breaks[k].window.start)
+
+
 def sorted_breaks(driver: Driver) -> tuple[BreakSpec, ...]:
-    """A driver's breaks in the order they are taken: by window start, ties as declared."""
-    ordered = sorted(driver.breaks, key=lambda b: b.window.start)
+    """A driver's breaks in the order they are taken (see :func:`break_order`)."""
+    ordered = [driver.breaks[k] for k in break_order(driver)]
     return tuple((b.window.start, b.window.end, b.duration) for b in ordered)
 
 
@@ -196,7 +203,7 @@ class _RouteRun:
         self.fail_fast = fail_fast
 
         self.position = {node: k for k, node in enumerate(route)}
-        self.break_numbers = sorted(range(len(self.drv.breaks)), key=self._break_start)
+        self.break_numbers = break_order(self.drv)
         """Declared break numbers in the order they are taken."""
         self.break_specs = sorted_breaks(self.drv)
         self.taken = 0
@@ -207,9 +214,6 @@ class _RouteRun:
         self.t = self.drv.shift.start
         self.here = self.idx.start(driver)
         self.weight = self.volume = self.distance = 0.0
-
-    def _break_start(self, b: int) -> float:
-        return self.drv.breaks[b].window.start
 
     def violate(
         self,
