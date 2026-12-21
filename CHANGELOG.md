@@ -83,6 +83,11 @@ All notable changes to dispatchlab are listed here. The format follows
 
 ### Fixed
 
+- OR-Tools could drop an order under the flexible break policy when a driver's break
+  windows overlapped (#29): it took the breaks in whichever order fit, while
+  dispatchlab takes them in order of window start, so the checker rejected its route.
+  OR-Tools now takes breaks in dispatchlab's order. On the city instances, where each
+  driver has one break, results are unchanged.
 - The simulator could run a plan that the checker rejected with `break_missed` when a
   driver's break windows overlapped (#21): the checker replays a route from the shift
   start, and starting earlier could make the old lookahead postpone a break that a

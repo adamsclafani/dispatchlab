@@ -76,6 +76,30 @@ def test_flexible_breaks_accept_every_ortools_route(instance: Instance) -> None:
     assert solver.last_info.dropped_orders == 0
 
 
+def test_breaks_with_tied_window_starts_keep_our_order() -> None:
+    """OR-Tools takes breaks in dispatchlab's order, not just any order (#29).
+
+    Both windows open at 0, so dispatchlab takes the 2 s break first. Taking the 1 s
+    break first would let o3 be delivered at 1, so OR-Tools found that route and
+    dispatchlab dropped o3. In our order no route delivers o3 on time.
+    """
+    orders = [
+        order(f"o{i}", 0, 0, pw=(0, 0), dw=(1, 1) if i == 3 else (0, 0), driver_id="d1")
+        for i in range(5)
+    ]
+    inst = line_instance(
+        orders,
+        [driver("d1", shift=(0, 2000), breaks=[(0, 1, 2), (0, 2, 1)])],
+        break_policy="flexible",
+    )
+    solver = OrTools(time_limit=0.5)
+    solution = solver.solve(inst)
+    assert check_solution(inst, solution).is_feasible
+    assert solver.last_info is not None
+    assert solver.last_info.dropped_orders == 0
+    assert solution.unassigned == ("o3",)
+
+
 def test_no_order_is_dropped_on_a_city_day() -> None:
     problem = generate_city(CityConfig(n_orders=30, n_drivers=5), seed=1)
     inst = Instance.build(problem.model_copy(update={"break_policy": "flexible"}))

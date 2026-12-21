@@ -103,7 +103,8 @@ The scheduler finds the choice with labels: for each point of the route and each
 number of breaks taken, the earliest time service there can end. Drivers have few
 breaks, so this costs little more than a plain simulation.
 (`dispatchlab.feasibility.breaks` has the details.) This matches how OR-Tools models
-breaks, so OR-Tools routes pass the checker unchanged.
+breaks, so OR-Tools routes pass the checker unchanged. OR-Tools would take breaks in any
+order, so the adapter tells it to take them in order of window start too (#29).
 
 Earliest: breaks are taken at the current stop or depot, before departing. A break is
 taken as soon as its window is open. If the window is not open yet, the driver waits

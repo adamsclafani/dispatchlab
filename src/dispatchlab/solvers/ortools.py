@@ -8,7 +8,8 @@ The problem is translated into an OR-Tools routing model:
   windows on every stop, the driver's shift on the depots, and waiting allowed;
 * weight and volume are capacity dimensions;
 * each order is a pickup and delivery pair on one vehicle, pickup first;
-* driver breaks are fixed-duration intervals that must start inside their window;
+* driver breaks are fixed-duration intervals that must start inside their window,
+  taken one after another in dispatchlab's order (by window start);
 * each stop is in a disjunction, so orders may stay unassigned at a penalty, and both
   stops of an order are served or dropped together.
 
@@ -21,8 +22,9 @@ slack than that may be rejected. Arc costs round to nearest and only steer the s
 
 The result is translated back to a :class:`Solution` and re-simulated with
 dispatchlab's own scheduler. Without breaks, or under the flexible break policy, the two
-models agree: OR-Tools also lets a break start anywhere on a leg, and leaves a break
-until after the route only if its window is still open then. Under the earliest-break
+models agree: OR-Tools also lets a break start anywhere on a leg, takes breaks in the
+same order (by window start), and leaves a break until after the route only if its
+window is still open then. Under the earliest-break
 policy they do not (see ``docs/conventions.md``). A route that fails dispatchlab's
 check drops the order at its first violation until it passes; dropped orders are then
 put back by cheapest feasible insertion where they fit. :attr:`OrTools.last_info`
@@ -33,9 +35,11 @@ import math
 import random
 import time
 from dataclasses import dataclass
+from itertools import pairwise
 from typing import Any
 
 from dispatchlab.feasibility import IncrementalEvaluator, RouteEvaluator
+from dispatchlab.feasibility.schedule import break_order
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
 from dispatchlab.solvers.alns.context import Context
@@ -206,6 +210,11 @@ class _Model:
                 )
                 for k, b in enumerate(drv.breaks)
             ]
+            # Take breaks in dispatchlab's order: when windows overlap, OR-Tools would
+            # otherwise find routes that only another order of breaks makes feasible.
+            order = break_order(drv)
+            for first, then in pairwise(order):
+                cp.Add(breaks[then].StartsAfterEnd(breaks[first]))
             if breaks:
                 dim.SetBreakIntervalsOfVehicle(breaks, v, node_visit_transits)
 
