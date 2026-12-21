@@ -237,3 +237,22 @@ def test_pinned_orders_only_fit_their_driver() -> None:
 
 def test_unpinned_instances_skip_the_pin_check() -> None:
     assert IncrementalEvaluator(line_instance([order("o1", 0.1, 0.2)])).pinned is None
+
+
+def test_join_moves_a_flexible_break_to_another_leg() -> None:
+    # Alone, o1 lets the break wait until after the return (back at 400, window open to
+    # 500). With o2 added at the end, the break must go on a leg after o1's delivery
+    # (due at 250): taking it when its window opens, at o1's pickup, would make that late.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2, dw=(0, 250)), order("o2", 0.5, 0.6)],
+        [driver("d1", breaks=[(100, 500, 100)])],
+        break_policy="flexible",
+    )
+    idx = inst.nodes
+    p2, d2 = idx.pickup(1), idx.delivery(1)
+    state = IncrementalEvaluator(inst).route(0, [idx.pickup(0), idx.delivery(0)])
+    assert state.splice_feasible(2, [p2, d2], 3)
+    best = state.best_pair_insertion(p2, d2)
+    assert best is not None
+    assert best[1:] == (2, 2)
+    assert best[0] == pytest.approx(800)

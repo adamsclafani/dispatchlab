@@ -33,7 +33,7 @@ def random_instances(
     max_drivers: int = 3,
     loose: bool = False,
     pinned: bool = False,
-    policies: Sequence[BreakPolicy] = ("earliest",),
+    policies: Sequence[BreakPolicy] = ("flexible", "earliest"),
 ) -> Instance:
     """Small random line instances: mixed windows, loads, shifts and breaks.
 

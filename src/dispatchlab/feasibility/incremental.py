@@ -13,6 +13,13 @@ from position ``k``. Checking a splice costs time proportional to the new nodes 
   break is still pending, the suffix is simulated stop by stop until the schedule
   matches the cached one again, after which the rest is known to be unchanged.
 
+That is for drivers without breaks, and for the earliest-break policy. Under the
+flexible policy, a driver with breaks gets a :class:`FlexibleRouteState`, which caches
+labels (see :mod:`dispatchlab.feasibility.breaks`): for each position and each number of
+breaks taken, the earliest time service there can end, and the latest time it may end
+for the rest of the route to stay feasible. The join is then always constant time
+(quadratic in the number of breaks).
+
 Precedence is not checked here: the caller (a solver move) keeps each pickup before its
 delivery on the same route. Everything else the scheduler checks (time windows,
 capacity, breaks, the shift end and orders pinned to a driver) is checked, and the
@@ -23,7 +30,14 @@ result agrees with
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from dispatchlab.feasibility.breaks import BreakSpec
+from dispatchlab.feasibility.breaks import (
+    INF,
+    BreakSpec,
+    BreakTable,
+    advance,
+    end_limits,
+    latest,
+)
 from dispatchlab.feasibility.schedule import can_postpone, sorted_breaks
 from dispatchlab.instance import Instance
 from dispatchlab.models.primitives import EPS
@@ -37,6 +51,8 @@ class _DriverData:
     """In the order of :func:`~dispatchlab.feasibility.schedule.sorted_breaks`."""
     max_weight: float
     max_volume: float
+    table: BreakTable | None
+    """For flexible breaks; ``None`` without breaks or under the earliest policy."""
 
 
 class IncrementalEvaluator:
@@ -58,16 +74,19 @@ class IncrementalEvaluator:
             list(idx.pinned) if any(pin >= 0 for pin in idx.pinned) else None
         )
         """Driver position each node is pinned to (-1: any), or ``None`` if none is."""
+        flexible = idx.problem.break_policy == "flexible"
         drivers: list[_DriverData] = []
         for drv in idx.problem.drivers:
             cap = idx.problem.vehicle(drv.vehicle_id).capacity
+            breaks = sorted_breaks(drv)
             drivers.append(
                 _DriverData(
                     shift_start=drv.shift.start,
                     shift_end=drv.shift.end,
-                    breaks=sorted_breaks(drv),
+                    breaks=breaks,
                     max_weight=cap.weight_kg + EPS,
                     max_volume=cap.volume_m3 + EPS,
+                    table=BreakTable(breaks) if flexible and breaks else None,
                 )
             )
         self.drivers = tuple(drivers)
@@ -78,6 +97,8 @@ class IncrementalEvaluator:
         Raises ``ValueError`` if the route is infeasible: splices are only defined
         relative to a feasible route.
         """
+        if self.drivers[driver].table is not None:
+            return FlexibleRouteState(self, driver, route)
         return RouteState(self, driver, route)
 
     def is_end(self, node: int) -> bool:
@@ -404,3 +425,172 @@ def _step(  # noqa: PLR0917 - hot path, positional arguments are cheaper
     if start > ev.due[node] + EPS:
         return None
     return start + ev.service[node], b
+
+
+class FlexibleRouteState(RouteState):
+    """Cached schedule of one feasible route of a driver with flexible breaks.
+
+    ``labels[m][b]`` is the earliest time service at position ``m`` can end with ``b``
+    breaks taken (``inf`` if it cannot), and ``late[m][b]`` the latest it may end for the
+    rest of the route to stay feasible (``-inf`` if none). ``depart[m]`` is the earliest
+    label, as an estimate of when service ends there.
+    """
+
+    __slots__ = ("labels", "late", "table")
+
+    def __init__(self, ev: IncrementalEvaluator, driver: int, route: Sequence[int]) -> None:
+        self.ev = ev
+        self.driver = driver
+        drv = ev.drivers[driver]
+        assert drv.table is not None
+        table = self.table = drv.table
+        if not ev.allowed(driver, route):
+            raise ValueError(
+                f"route for driver {driver} is infeasible: it serves an order pinned to "
+                "another driver"
+            )
+        path = [driver, *route, ev.n_drivers + driver]
+        self.path = tuple(path)
+        n = len(path)
+        last = n - 1
+
+        start = [drv.shift_start] + [INF] * table.n
+        labels = [start] * n
+        weight = [0.0] * n
+        volume = [0.0] * n
+        cum = [0.0] * n
+        w = v = 0.0
+        # An empty route is not driven (see RouteState); its end labels are never used.
+        for m in range(1, n if route else 1):
+            node, prev = path[m], path[m - 1]
+            new = self._advance(labels[m - 1], prev, node, m == last)
+            if new is None:
+                raise ValueError(f"route for driver {driver} is infeasible at position {m}")
+            w += ev.weight[node]
+            v += ev.volume[node]
+            if w > drv.max_weight or v > drv.max_volume:
+                raise ValueError(f"route for driver {driver} is over capacity at position {m}")
+            labels[m], weight[m], volume[m] = new, w, v
+            cum[m] = cum[m - 1] + ev.dist[prev][node]
+        if not route:
+            cum[1] = ev.dist[path[0]][path[1]]
+        self.labels = labels
+        self.depart = [min(lab) for lab in labels]
+        self.load_weight, self.load_volume, self.cum_dist = weight, volume, cum
+
+        late = [end_limits(table, drv.shift_end)] * n
+        for m in range(last - 1, 0, -1):
+            node, nxt = path[m], path[m + 1]
+            late[m] = latest(
+                table,
+                late[m + 1],
+                ev.dur[node][nxt],
+                ev.ready[nxt],
+                ev.due[nxt],
+                ev.service[nxt],
+                to_end=m + 1 == last,
+            )
+        self.late = late
+
+    def _advance(
+        self, labels: Sequence[float], here: int, node: int, to_end: bool = False
+    ) -> list[float] | None:
+        """Labels at ``node`` after leaving ``here``, or ``None`` if none is feasible."""
+        ev = self.ev
+        if to_end:
+            shift_end = ev.drivers[self.driver].shift_end
+            new, _ = advance(self.table, labels, ev.dur[here][node], 0.0, 0.0, 0.0, shift_end)
+        else:
+            new, _ = advance(
+                self.table,
+                labels,
+                ev.dur[here][node],
+                ev.ready[node],
+                ev.due[node],
+                ev.service[node],
+                None,
+            )
+        return None if min(new) == INF else new
+
+    def _join_labels(self, labels: Sequence[float], here: int, k: int) -> bool:
+        """Whether the original suffix from position ``k`` stays on time after ``here``,
+        where service ends as ``labels`` say."""
+        new = self._advance(labels, here, self.path[k], k == len(self.path) - 1)
+        if new is None:
+            return False
+        return any(x <= y + EPS for x, y in zip(new, self.late[k], strict=True))
+
+    def splice_feasible(self, i: int, middle: Sequence[int], k: int) -> bool:
+        ev, path = self.ev, self.path
+        if i == 0 and k == len(path) - 1 and not middle:
+            return True  # an empty route is not driven, so it is always feasible
+        if ev.pinned is not None and not ev.allowed(self.driver, middle):
+            return False
+        drv = ev.drivers[self.driver]
+        labels: Sequence[float] = self.labels[i]
+        w, v = self.load_weight[i], self.load_volume[i]
+        here = path[i]
+        for node in middle:
+            new = self._advance(labels, here, node)
+            if new is None:
+                return False
+            w += ev.weight[node]
+            v += ev.volume[node]
+            if w > drv.max_weight or v > drv.max_volume:
+                return False
+            labels, here = new, node
+        return self._join_labels(labels, here, k)
+
+    def _insertions(
+        self, pickup: int, delivery: int, bound: list[float]
+    ) -> Iterator[tuple[float, int, int]]:
+        ev, path, dist = self.ev, self.path, self.ev.dist
+        drv = ev.drivers[self.driver]
+        last = len(path) - 1
+        wp, vp = ev.weight[pickup], ev.volume[pickup]
+        base = self.distance
+        prefix = self.cum_dist
+        total = prefix[-1]
+        dist_p, dist_d = dist[pickup], dist[delivery]
+        cheapest = [_INF] * (last + 1)
+        for j in range(last - 1, -1, -1):
+            a, b = path[j], path[j + 1]
+            cheapest[j] = min(cheapest[j + 1], dist[a][delivery] + dist_d[b] - dist[a][b])
+        for i in range(last):
+            a, after = path[i], path[i + 1]
+            detour = dist[a][pickup] + dist_p[after] - dist[a][after]
+            limit = bound[0] + _SLACK
+            together = dist[a][pickup] + dist_p[delivery] + dist_d[after] - dist[a][after]
+            if together + total - base >= limit and detour + cheapest[i + 1] >= limit:
+                continue
+            w, v = self.load_weight[i] + wp, self.load_volume[i] + vp
+            if w > drv.max_weight or v > drv.max_volume:
+                continue
+            labels = self._advance(self.labels[i], a, pickup)
+            if labels is None:
+                continue
+            here = pickup
+            head = prefix[i] + dist[a][pickup]
+            for j in range(i, last):
+                if j > i and detour + cheapest[j] >= bound[0] + _SLACK:
+                    break
+                nxt = path[j + 1]
+                delta = head + dist[here][delivery] + dist_d[nxt] + total
+                delta -= prefix[j + 1] + base
+                if delta < bound[0]:
+                    done = self._advance(labels, here, delivery)
+                    if done is not None and self._join_labels(done, delivery, j + 1):
+                        yield delta, i, j
+                if j + 1 == last:
+                    break
+                if (
+                    self.load_weight[j + 1] + wp > drv.max_weight
+                    or self.load_volume[j + 1] + vp > drv.max_volume
+                ):
+                    break
+                carried = self._advance(labels, here, nxt)
+                if carried is None:
+                    break
+                labels = carried
+                head += dist[here][nxt]
+                here = nxt
