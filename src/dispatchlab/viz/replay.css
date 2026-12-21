@@ -1,0 +1,94 @@
+/* Replay map controls; see replay.js. */
+.dl-box {
+  position: fixed;
+  z-index: 1000;
+  background: white;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  font: 13px/1.5 sans-serif;
+}
+.dl-bar {
+  left: 10px;
+  right: 10px;
+  bottom: 56px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+}
+.dl-bar input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+.dl-bar button {
+  min-width: 34px;
+  font: 13px/1.4 sans-serif;
+  cursor: pointer;
+}
+.dl-time {
+  min-width: 4.5em;
+  text-align: right;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.dl-panel {
+  top: 10px;
+  left: 56px;
+  width: 300px;
+  max-height: calc(100% - 130px);
+  overflow: auto;
+  padding: 8px 12px;
+}
+.dl-panel h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.dl-clock {
+  font-size: 20px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.dl-muted {
+  color: #555;
+}
+.dl-heading {
+  margin-top: 6px;
+  font-weight: bold;
+}
+.dl-drivers {
+  list-style: none;
+  margin: 2px 0;
+  padding: 0;
+}
+.dl-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+.dl-icon {
+  background: none;
+  border: none;
+}
+.dl-driver {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  padding: 3px 5px;
+  border: 2px solid white;
+  border-radius: 4px;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+  color: white;
+  font: bold 11px/1 sans-serif;
+  white-space: nowrap;
+}
+.dl-driver.dl-on-break {
+  border: 2px dashed #111;
+}
+.dl-depot {
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
