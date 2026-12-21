@@ -23,7 +23,7 @@ result agrees with
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from dispatchlab.feasibility.schedule import EPS
+from dispatchlab.feasibility.schedule import EPS, BreakSpec, sorted_breaks
 from dispatchlab.instance import Instance
 
 
@@ -31,8 +31,8 @@ from dispatchlab.instance import Instance
 class _DriverData:
     shift_start: float
     shift_end: float
-    breaks: tuple[tuple[float, float, float], ...]
-    """(window start, window end, duration), sorted by window start."""
+    breaks: tuple[BreakSpec, ...]
+    """In the order of :func:`~dispatchlab.feasibility.schedule.sorted_breaks`."""
     max_weight: float
     max_volume: float
 
@@ -59,12 +59,11 @@ class IncrementalEvaluator:
         drivers: list[_DriverData] = []
         for drv in idx.problem.drivers:
             cap = idx.problem.vehicle(drv.vehicle_id).capacity
-            breaks = sorted(drv.breaks, key=lambda b: b.window.start)
             drivers.append(
                 _DriverData(
                     shift_start=drv.shift.start,
                     shift_end=drv.shift.end,
-                    breaks=tuple((b.window.start, b.window.end, b.duration) for b in breaks),
+                    breaks=sorted_breaks(drv),
                     max_weight=cap.weight_kg + EPS,
                     max_volume=cap.volume_m3 + EPS,
                 )

@@ -203,4 +203,4 @@ def test_duration(seconds: float, expected: str) -> None:
     ],
 )
 def test_break_start(t: float, next_done: float, expected: float | None) -> None:
-    assert break_start(t, 100, 200, next_done) == expected
+    assert break_start(t, [(0, 50, 10), (100, 200, 10)], 1, next_done) == expected

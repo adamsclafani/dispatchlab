@@ -26,7 +26,7 @@ from enum import IntEnum, StrEnum
 from typing import Any, Protocol
 
 from dispatchlab.feasibility import RouteEvaluator, break_start
-from dispatchlab.feasibility.schedule import EPS
+from dispatchlab.feasibility.schedule import EPS, sorted_breaks
 from dispatchlab.instance import Instance, NodeKind
 from dispatchlab.models import Break, Solution
 from dispatchlab.sim.scenario import DelayModel
@@ -144,6 +144,7 @@ class Simulator:
         self.distance = 0.0
         problem = instance.problem
         self.breaks = [sorted(d.breaks, key=lambda b: b.window.start) for d in problem.drivers]
+        self.break_specs = [sorted_breaks(d) for d in problem.drivers]
         self.drivers = [
             DriverState(index=k, node=self.nodes.start(k), status=Status.IDLE, since=d.shift.start)
             for k, d in enumerate(problem.drivers)
@@ -317,14 +318,14 @@ class Simulator:
             return
         if resumed:
             self._rest(drv)
-        breaks = self.breaks[k]
+        breaks = self.break_specs[k]
         if drv.breaks_done < len(breaks):
-            brk = breaks[drv.breaks_done]
+            length = breaks[drv.breaks_done][2]
             next_done = self.evaluator.service_end(t, here, nxt)
-            start = break_start(t, brk.window.start, brk.window.end, next_done)
+            start = break_start(t, breaks, drv.breaks_done, next_done)
             if start is not None:
                 drv.breaks_done += 1
-                drv.status, drv.since, drv.until = Status.BREAK, start, start + brk.duration
+                drv.status, drv.since, drv.until = Status.BREAK, start, start + length
                 self._wake(drv, start)
                 return
         if drv.plan:
