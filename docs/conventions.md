@@ -56,7 +56,10 @@ Each driver operates exactly one vehicle, and a vehicle belongs to at most one d
 A route starts at the driver's `start_location` at `shift.start` and must end at the
 driver's `return_location` by `shift.end`. A `Break` must start inside its window and
 lasts `duration` seconds. Breaks are not written into routes as stops; the scheduler
-places them.
+places them. A driver's breaks are taken in order of window start (ties in the order
+given), so each must be able to start inside its window after the ones before it, each
+of those starting no earlier than its own window start; otherwise the problem is
+rejected, since every route of that driver would miss a break.
 
 ## Schedule rules
 
@@ -69,7 +72,8 @@ checker and by every solver, so they always agree on what is feasible.
 - Breaks are taken in order of window start, at the current stop or depot, before
   departing. A break is taken as soon as its window is open. If the window is not open
   yet, the driver waits for it only when postponing the break to the next stop would
-  make it start too late. Otherwise the break is postponed.
+  make it start too late, or would make a break behind it, which waits too, start too
+  late. Otherwise the break is postponed. With valid problems, breaks are never missed.
 - Breaks still pending when the driver reaches the end depot are not required.
 - Times in messages and reports are shown as `HH:MM` since the horizon start.
 

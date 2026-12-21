@@ -186,6 +186,21 @@ def test_join_waits_for_a_pending_break_to_settle() -> None:
     assert state.splice_feasible(1, [p2, d1], 4) == full.is_feasible(0, [p1, p2, d1, d2])
 
 
+def test_a_break_waits_when_postponing_it_would_make_the_next_one_late() -> None:
+    # As in test_schedule: the second break (802-851) would be late if the first
+    # (801-1392) waited for the delivery, so both are taken at the pickup (#21).
+    inst = line_instance(
+        [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000)), order("o1", 1.3, 1.3)],
+        [driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)])],
+    )
+    idx = inst.nodes
+    p0, d0, p1, d1 = idx.pickup(0), idx.delivery(0), idx.pickup(1), idx.delivery(1)
+    state = IncrementalEvaluator(inst).route(0, [p0, d0])
+    assert state.depart[1:3] == pytest.approx([300, 1854])  # service ends at the stops
+    full = RouteEvaluator(inst)
+    assert state.splice_feasible(1, [p1, d1], 1) == full.is_feasible(0, [p0, p1, d1, d0])
+
+
 @pytest.mark.parametrize(
     ("delay", "feasible"), [(0.0, True), (1e-7, True), (0.5, False), (1.0, False)]
 )

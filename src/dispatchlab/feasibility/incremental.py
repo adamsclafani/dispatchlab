@@ -23,16 +23,17 @@ result agrees with
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from dispatchlab.feasibility.schedule import EPS
+from dispatchlab.feasibility.schedule import BreakSpec, can_postpone, sorted_breaks
 from dispatchlab.instance import Instance
+from dispatchlab.models.primitives import EPS
 
 
 @dataclass(frozen=True, slots=True)
 class _DriverData:
     shift_start: float
     shift_end: float
-    breaks: tuple[tuple[float, float, float], ...]
-    """(window start, window end, duration), sorted by window start."""
+    breaks: tuple[BreakSpec, ...]
+    """In the order of :func:`~dispatchlab.feasibility.schedule.sorted_breaks`."""
     max_weight: float
     max_volume: float
 
@@ -59,12 +60,11 @@ class IncrementalEvaluator:
         drivers: list[_DriverData] = []
         for drv in idx.problem.drivers:
             cap = idx.problem.vehicle(drv.vehicle_id).capacity
-            breaks = sorted(drv.breaks, key=lambda b: b.window.start)
             drivers.append(
                 _DriverData(
                     shift_start=drv.shift.start,
                     shift_end=drv.shift.end,
-                    breaks=tuple((b.window.start, b.window.end, b.duration) for b in breaks),
+                    breaks=sorted_breaks(drv),
                     max_weight=cap.weight_kg + EPS,
                     max_volume=cap.volume_m3 + EPS,
                 )
@@ -368,7 +368,8 @@ def _step(  # noqa: PLR0917 - hot path, positional arguments are cheaper
     Returns the time service at ``node`` ends (or the arrival, for an end depot) and the
     breaks taken by then, or ``None`` if a window, break or the shift end is violated.
     This mirrors ``_RouteRun.serve`` and ``_RouteRun.finish`` in fail-fast mode, with
-    :func:`~dispatchlab.feasibility.schedule.break_start` inlined for speed.
+    :func:`~dispatchlab.feasibility.schedule.break_start` inlined for speed (the check of
+    the breaks behind the first pending one only runs when there are any).
     """
     is_end = ev.n_drivers <= node < ev.end_limit
     breaks = drv.breaks
@@ -383,7 +384,11 @@ def _step(  # noqa: PLR0917 - hot path, positional arguments are cheaper
                 if not is_end:
                     ready = ev.ready[node]
                     arrival = (ready if ready > arrival else arrival) + ev.service[node]
-                if arrival <= close + EPS:  # done at the next stop in time: postpone
+                # Done at the next stop in time: postpone, unless a break behind it
+                # would then be too late.
+                if arrival <= close + EPS and (
+                    b + 1 == len(breaks) or can_postpone(breaks, b, arrival)
+                ):
                     break
                 start = a
             if start > close + EPS:

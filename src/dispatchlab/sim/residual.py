@@ -14,11 +14,13 @@ depot but not for one that is out: it still has to drive home. Such a driver get
 time. Its route is then never empty, and the trip home is always counted.
 
 Breaks follow the earliest-break policy as the engine applies it when the driver is
-free: a break the driver could have taken in full while idle counts as taken, and a
-break whose window has started is taken at once (late, if the window has closed). A
-driver with stand-ins or an anchor takes such breaks before the residual route starts,
-so that those come first; for other drivers the window is moved to open at the route's
-start and the scheduler takes the break there, with the same result.
+free: breaks the driver could have taken in full while idle, one after another, count
+as taken, and a break whose window has started is taken at once (late, if the window
+has closed). A driver with stand-ins or an anchor takes such breaks before the residual
+route starts, so that those come first; for other drivers the window is moved to open
+at the route's start and the scheduler takes the break there, with the same result. A
+break that the ones before it push past its window end gets its window end moved to
+when it starts, so the residual driver stays valid.
 
 Delays can make the current plan miss windows. The orders in it are accepted, so they
 must still be served: their deadlines (and the shift end, and break windows) are
@@ -30,7 +32,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from dispatchlab.feasibility import BreakVisit, RouteEvaluator, ViolationKind
-from dispatchlab.feasibility.schedule import EPS
 from dispatchlab.instance import Instance
 from dispatchlab.matrix import SubsetProvider
 from dispatchlab.models import (
@@ -44,6 +45,7 @@ from dispatchlab.models import (
     StopKind,
     TimeWindow,
 )
+from dispatchlab.models.primitives import EPS
 from dispatchlab.sim.engine import Commitment, rested
 
 MAX_RELAX_ROUNDS = 20
@@ -142,21 +144,31 @@ class _Builder:
         pending = sorted(drv.breaks, key=lambda b: b.window.start)[c.breaks_done :]
         s = c.free_at
         if c.idle_since is not None:
-            while pending and rested(pending[0], c.idle_since, s):
-                pending.pop(0)
+            del pending[: rested(pending, c.idle_since, s)]
         if c.on_board or self.anchored[c.driver]:  # stand-ins and the anchor come first
             while pending and pending[0].window.start <= s:
                 s += pending.pop(0).duration
         # The policy takes a break whose window has started at once, late if the window
         # has closed. Moving such windows to start (and, if closed, end) at the new shift
-        # start keeps that, and keeps them inside the shift.
-        pending = [
-            b if b.window.start >= s else Break(
-                window=TimeWindow(start=s, end=max(s, b.window.end)), duration=b.duration
-            )
-            for b in pending
-        ]  # fmt: skip
-        return _DriverStart(s, pending, max(drv.shift.end, s))
+        # start keeps that, and keeps them inside the shift. Breaks are taken one after
+        # another, so one that those before it push past its window end is late too: its
+        # window end moves to when it starts. Like the moves above, this describes the
+        # driver's state and is not counted as relaxing the plan.
+        moved: list[Break] = []
+        done = s
+        for b in pending:
+            opens = max(s, b.window.start)
+            closes = max(opens, b.window.end)
+            start = max(done, opens)
+            if start > closes + EPS:
+                closes = start
+            if (opens, closes) == (b.window.start, b.window.end):
+                moved.append(b)
+            else:
+                moved.append(Break(window=TimeWindow(start=opens, end=closes), duration=b.duration))
+            done = start + b.duration
+        shift_end = max(drv.shift.end, s, *(b.window.end for b in moved))
+        return _DriverStart(s, moved, shift_end)
 
     def _driver(self, k: int) -> Driver:
         drv = self.idx.problem.drivers[k]

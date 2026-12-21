@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
-from dispatchlab.sim.engine import Decision, FixedPlan, Simulator
+from dispatchlab.sim.engine import Commitment, Decision, FixedPlan, Simulator
 from dispatchlab.sim.residual import Residual, build_residual
 from dispatchlab.sim.scenario import DelayModel
 from dispatchlab.solvers import ALNS, Given, GreedyInsertion
@@ -76,6 +76,26 @@ def test_replanning_under_delays_keeps_every_accepted_order(instance: Instance, 
     assert served == GreedyInsertion().solve(instance).assigned_order_ids()
 
 
+def test_replanning_with_overlapping_breaks_runs_a_plan_the_checker_accepts() -> None:
+    # Found by Hypothesis (#21). At the 150 s tick o0 moves from d1 to d0, which leaves
+    # then and takes both breaks at the pickup. The checker replays d0's route from the
+    # shift start (0 s), so the lookahead must not postpone the 801-1392 s break to the
+    # delivery: the 802-851 s break behind it would then be late.
+    inst = line_instance(
+        [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000), load={"weight_kg": 1.0})],
+        [
+            driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)]),
+            driver("d1", depot=1.8, shift=(732, 5915)),
+        ],
+    )
+    sim = Simulator(inst, Replanner(inst), tick=150.0)
+    sim.run()
+    breaks = [(e["t"], e["end"]) for e in sim.log if e["event"] == "break"]
+    assert breaks == [(801, 803), (803, 854)]
+    report = check_solution(inst, sim.executed())
+    assert report.is_feasible, [v.message for v in report.violations]
+
+
 def test_at_the_start_the_residual_is_the_original_problem(tiny_problem_instance: Instance) -> None:
     inst = tiny_problem_instance
     sim = Simulator(inst, FixedPlan(Solution()))
@@ -83,6 +103,36 @@ def test_at_the_start_the_residual_is_the_original_problem(tiny_problem_instance
     assert res.instance.problem == inst.problem
     assert (res.instance.matrix.distance == inst.matrix.distance).all()
     assert res.plan == Solution(unassigned=tuple(o.id for o in inst.problem.orders))
+    assert res.relaxed == 0
+
+
+def test_an_idle_driver_only_rests_for_breaks_that_fit_one_after_another() -> None:
+    # Idle at its depot from 0 s to 150 s, the driver could have taken the first break
+    # (0-100 s) but not the second, which then starts at 100 s and lasts until 200 s
+    # (#21). It is still pending, and its window has started.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2)], [driver("d1", breaks=[(0, 200, 100), (10, 200, 100)])]
+    )
+    depot = inst.nodes.start(0)
+    idle = Commitment(0, depot, free_at=150, idle_since=0, breaks_done=0, on_board=(), plan=())
+    res = build_residual(inst, [idle], [0])
+    (brk,) = res.instance.problem.drivers[0].breaks
+    assert (brk.window.start, brk.window.end, brk.duration) == (150, 200, 100)
+
+
+def test_breaks_pushed_past_their_window_by_earlier_ones_end_when_they_start() -> None:
+    # Back at its depot after both windows closed (delays), the driver takes the breaks
+    # one after another once it is free at 300 s: the second starts at 350 s, after its
+    # window has closed. Its window end moves to that, so the residual driver is valid.
+    # The driver has no route, so nothing in the plan is relaxed.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2)], [driver("d1", breaks=[(100, 200, 50), (150, 250, 50)])]
+    )
+    home = inst.nodes.end(0)
+    idle = Commitment(0, home, free_at=300, idle_since=240, breaks_done=0, on_board=(), plan=())
+    res = build_residual(inst, [idle], [0])
+    breaks = res.instance.problem.drivers[0].breaks
+    assert [(b.window.start, b.window.end) for b in breaks] == [(300, 300), (300, 350)]
     assert res.relaxed == 0
 
 

@@ -5,6 +5,7 @@ from typing import Annotated, Self
 from pydantic import Field, model_validator
 
 from dispatchlab.models.primitives import (
+    EPS,
     AnyLocation,
     DomainModel,
     Identifier,
@@ -72,6 +73,19 @@ class Driver(DomainModel):
         for brk in self.breaks:
             if not self.shift.contains_window(brk.window):
                 raise ValueError(f"driver {self.id!r}: break window lies outside the shift")
+        # Breaks are taken in order of window start (ties as given), so each must be able
+        # to start inside its window after the ones before it; otherwise every route of
+        # the driver misses a break.
+        done = self.shift.start
+        for number in sorted(range(len(self.breaks)), key=lambda b: self.breaks[b].window.start):
+            brk = self.breaks[number]
+            start = max(done, brk.window.start)
+            if start > brk.window.end + EPS:
+                raise ValueError(
+                    f"driver {self.id!r}: break {number + 1} cannot start inside its window "
+                    f"after the breaks before it, which end at {done:g} s at the earliest"
+                )
+            done = start + brk.duration
         return self
 
     @property

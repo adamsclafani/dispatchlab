@@ -10,6 +10,18 @@ from dispatchlab.instance import Instance
 from tests.helpers import driver, line_instance, order
 
 
+def takeable(breaks: list[tuple[int, int, int]]) -> bool:
+    """Whether breaks (window start, window end, duration) can be taken one after another,
+    in order of window start, each starting inside its window."""
+    done = 0
+    for a, b, length in sorted(breaks, key=lambda brk: brk[0]):
+        done = max(done, a)
+        if done > b:
+            return False
+        done += length
+    return True
+
+
 @st.composite
 def random_instances(
     draw: st.DrawFn,
@@ -52,10 +64,12 @@ def random_instances(
     for k in range(draw(st.integers(min_drivers, max_drivers))):
         start = draw(st.integers(0, 1000))
         end = start + draw(shift_lengths)
-        breaks = []
+        breaks: list[tuple[int, int, int]] = []
         for _ in range(draw(st.integers(0, 2))):
             a = draw(st.integers(start, end))
-            breaks.append((a, draw(st.integers(a, end)), draw(st.integers(1, 600))))
+            brk = (a, draw(st.integers(a, end)), draw(st.integers(1, 600)))
+            if takeable([*breaks, brk]):  # the model rejects the others
+                breaks.append(brk)
         drivers.append(
             driver(f"d{k}", depot=draw(st.integers(0, 20)) / 10, shift=(start, end), breaks=breaks)
         )

@@ -10,11 +10,14 @@ Schedule rules:
   departing, using the earliest-break policy:
 
   1. if the break window is already open, take the break now;
-  2. otherwise, if postponing it to the next stop would make it start after its window
-     closes, wait here until the window opens and take it;
+  2. otherwise, if postponing it to the next stop would make it, or a break behind it
+     (breaks wait in turn), start after its window closes, wait here until the window
+     opens and take it;
   3. otherwise postpone it.
 
   A break that can only start after its window closes is a ``BREAK_MISSED`` violation.
+  The model only accepts breaks that can be taken one after another inside their
+  windows, so this cannot happen in a valid problem; the check stays for safety.
   Breaks still pending when the driver reaches the end depot are not required: the
   shift is over.
 * Arriving at the end depot after ``shift.end`` is a ``SHIFT_END`` violation.
@@ -28,9 +31,8 @@ from dataclasses import dataclass
 
 from dispatchlab.feasibility.violations import Violation, ViolationKind, clock, duration
 from dispatchlab.instance import Instance, NodeKind
-
-EPS = 1e-6
-"""Tolerance for floating-point comparisons of times and loads."""
+from dispatchlab.models import Driver
+from dispatchlab.models.primitives import EPS
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,19 +76,53 @@ class RouteSchedule:
         return self.end_arrival - self.start_time
 
 
-def break_start(t: float, window_start: float, window_end: float, next_done: float) -> float | None:
-    """When a pending break starts under the earliest-break policy, or ``None`` to postpone it.
+BreakSpec = tuple[float, float, float]
+"""A break as (window start, window end, duration)."""
 
-    ``t`` is when the driver could leave the current stop and ``next_done`` when service at
-    the next stop would end if it left now (the arrival, for an end depot). The break
-    starts now if its window is open, at the window start if postponing it would make it
-    too late, and is postponed otherwise. A start after ``window_end`` means it is missed.
+
+def sorted_breaks(driver: Driver) -> tuple[BreakSpec, ...]:
+    """A driver's breaks in the order they are taken: by window start, ties as declared."""
+    ordered = sorted(driver.breaks, key=lambda b: b.window.start)
+    return tuple((b.window.start, b.window.end, b.duration) for b in ordered)
+
+
+def break_start(
+    t: float, breaks: Sequence[BreakSpec], first: int, next_done: float
+) -> float | None:
+    """When break ``first`` of ``breaks`` starts under the earliest-break policy, or
+    ``None`` to postpone it.
+
+    ``breaks`` is in the order of :func:`sorted_breaks`, and ``first`` is the first one
+    not taken yet. ``t`` is when the driver could leave the current stop and
+    ``next_done`` when service at the next stop would end if it left now (the arrival,
+    for an end depot). The break starts now if its window is open, at the window start if
+    postponing it would make it or a break behind it too late (see :func:`can_postpone`),
+    and is postponed otherwise. A start after the window end means it is missed.
     """
+    window_start = breaks[first][0]
     if t >= window_start:
         return t
-    if next_done <= window_end + EPS:
+    if can_postpone(breaks, first, next_done):
         return None
     return window_start
+
+
+def can_postpone(breaks: Sequence[BreakSpec], first: int, done: float) -> bool:
+    """Whether break ``first`` can wait for the next stop, where service ends at ``done``.
+
+    Breaks are taken in order, so the breaks behind it wait too. Taken in turn from
+    ``done``, each must start inside its window. A break whose window opens at or after
+    the time it is reached starts at its window start either way, and so does every
+    break after it, so the check stops there.
+    """
+    for k in range(first, len(breaks)):
+        window_start, window_end, length = breaks[k]
+        if done <= window_start:
+            return True
+        if done > window_end + EPS:
+            return False
+        done += length
+    return True
 
 
 class _InfeasibleError(Exception):
@@ -144,7 +180,10 @@ class _RouteRun:
         self.fail_fast = fail_fast
 
         self.position = {node: k for k, node in enumerate(route)}
-        self.pending = sorted(range(len(self.drv.breaks)), key=self._break_start)
+        self.break_numbers = sorted(range(len(self.drv.breaks)), key=self._break_start)
+        """Declared break numbers in the order they are taken."""
+        self.break_specs = sorted_breaks(self.drv)
+        self.taken = 0
         self.breaks: list[BreakVisit] = []
         self.visits: list[Visit] = []
         self.violations: list[Violation] = []
@@ -188,12 +227,12 @@ class _RouteRun:
 
     def take_breaks(self, nxt: int, served: int) -> None:
         """Take every pending break the earliest-break policy says to take before leaving."""
-        while self.pending:
-            number = self.pending[0]
+        while self.taken < len(self.break_specs):
+            number = self.break_numbers[self.taken]
             brk = self.drv.breaks[number]
             b = brk.window.end
             next_done = self.evaluator.service_end(self.t, self.here, nxt)
-            start = break_start(self.t, brk.window.start, b, next_done)
+            start = break_start(self.t, self.break_specs, self.taken, next_done)
             if start is None:
                 return
             if start > b + EPS:
@@ -203,7 +242,7 @@ class _RouteRun:
                     f"{duration(start - b)} after its window closes at {clock(b)}",
                     amount=start - b,
                 )
-            self.pending.pop(0)
+            self.taken += 1
             self.breaks.append(BreakVisit(number, served, start, start + brk.duration))
             self.t = start + brk.duration
 

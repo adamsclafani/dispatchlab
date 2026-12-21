@@ -38,6 +38,21 @@ All notable changes to dispatchlab are listed here. The format follows
 
 - `--osrm-url` is now a travel-matrix option of `solve`, `check`, `simulate` and `map`,
   not only `map`.
+- Problems are rejected when a driver's breaks cannot be taken one after another, in
+  order of window start, each inside its window (#21). Every route of such a driver
+  missed a break.
+- The earliest-break lookahead also checks the breaks queued behind the next one: a
+  break is only postponed to the next stop if the breaks after it can still start in
+  their windows there (#21). Drivers with at most one break, and so all benchmark
+  results, are unchanged.
+
+### Fixed
+
+- The simulator could run a plan that the checker rejected with `break_missed` when a
+  driver's break windows overlapped (#21): the checker replays a route from the shift
+  start, and starting earlier could make the old lookahead postpone a break that a
+  later one then had to follow too late. Idle drivers also counted overlapping breaks
+  as taken at the same time.
 
 ## [0.1.0] - 2026-12-19
 
