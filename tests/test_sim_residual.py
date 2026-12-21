@@ -76,6 +76,26 @@ def test_replanning_under_delays_keeps_every_accepted_order(instance: Instance, 
     assert served == GreedyInsertion().solve(instance).assigned_order_ids()
 
 
+def test_replanning_with_overlapping_breaks_runs_a_plan_the_checker_accepts() -> None:
+    # Found by Hypothesis (#21). At the 150 s tick o0 moves from d1 to d0, which leaves
+    # then and takes both breaks at the pickup. The checker replays d0's route from the
+    # shift start (0 s), so the lookahead must not postpone the 801-1392 s break to the
+    # delivery: the 802-851 s break behind it would then be late.
+    inst = line_instance(
+        [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000), load={"weight_kg": 1.0})],
+        [
+            driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)]),
+            driver("d1", depot=1.8, shift=(732, 5915)),
+        ],
+    )
+    sim = Simulator(inst, Replanner(inst), tick=150.0)
+    sim.run()
+    breaks = [(e["t"], e["end"]) for e in sim.log if e["event"] == "break"]
+    assert breaks == [(801, 803), (803, 854)]
+    report = check_solution(inst, sim.executed())
+    assert report.is_feasible, [v.message for v in report.violations]
+
+
 def test_at_the_start_the_residual_is_the_original_problem(tiny_problem_instance: Instance) -> None:
     inst = tiny_problem_instance
     sim = Simulator(inst, FixedPlan(Solution()))
