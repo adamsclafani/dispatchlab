@@ -29,9 +29,7 @@ from dataclasses import dataclass
 from dispatchlab.feasibility.violations import Violation, ViolationKind, clock, duration
 from dispatchlab.instance import Instance, NodeKind
 from dispatchlab.models import Driver
-
-EPS = 1e-6
-"""Tolerance for floating-point comparisons of times and loads."""
+from dispatchlab.models.primitives import EPS
 
 
 @dataclass(frozen=True, slots=True)

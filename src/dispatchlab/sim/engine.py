@@ -26,9 +26,10 @@ from enum import IntEnum, StrEnum
 from typing import Any, Protocol
 
 from dispatchlab.feasibility import RouteEvaluator, break_start
-from dispatchlab.feasibility.schedule import EPS, sorted_breaks
+from dispatchlab.feasibility.schedule import sorted_breaks
 from dispatchlab.instance import Instance, NodeKind
 from dispatchlab.models import Break, Solution
+from dispatchlab.models.primitives import EPS
 from dispatchlab.sim.scenario import DelayModel
 from dispatchlab.solvers import build_solution
 

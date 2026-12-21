@@ -12,6 +12,9 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+EPS = 1e-6
+"""Tolerance for floating-point comparisons of times and loads."""
+
 Seconds = Annotated[float, Field(ge=0, allow_inf_nan=False)]
 """A non-negative duration or instant, in seconds relative to the horizon start."""
 

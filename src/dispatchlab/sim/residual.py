@@ -30,7 +30,6 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 from dispatchlab.feasibility import BreakVisit, RouteEvaluator, ViolationKind
-from dispatchlab.feasibility.schedule import EPS
 from dispatchlab.instance import Instance
 from dispatchlab.matrix import SubsetProvider
 from dispatchlab.models import (
@@ -44,6 +43,7 @@ from dispatchlab.models import (
     StopKind,
     TimeWindow,
 )
+from dispatchlab.models.primitives import EPS
 from dispatchlab.sim.engine import Commitment, rested
 
 MAX_RELAX_ROUNDS = 20
