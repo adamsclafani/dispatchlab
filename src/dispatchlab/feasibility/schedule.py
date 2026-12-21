@@ -95,15 +95,33 @@ def break_start(
     not taken yet. ``t`` is when the driver could leave the current stop and
     ``next_done`` when service at the next stop would end if it left now (the arrival,
     for an end depot). The break starts now if its window is open, at the window start if
-    postponing it would make it too late, and is postponed otherwise. A start after the
-    window end means it is missed.
+    postponing it would make it or a break behind it too late (see :func:`can_postpone`),
+    and is postponed otherwise. A start after the window end means it is missed.
     """
-    window_start, window_end, _ = breaks[first]
+    window_start = breaks[first][0]
     if t >= window_start:
         return t
-    if next_done <= window_end + EPS:
+    if can_postpone(breaks, first, next_done):
         return None
     return window_start
+
+
+def can_postpone(breaks: Sequence[BreakSpec], first: int, done: float) -> bool:
+    """Whether break ``first`` can wait for the next stop, where service ends at ``done``.
+
+    Breaks are taken in order, so the breaks behind it wait too. Taken in turn from
+    ``done``, each must start inside its window. A break whose window opens at or after
+    the time it is reached starts at its window start either way, and so does every
+    break after it, so the check stops there.
+    """
+    for k in range(first, len(breaks)):
+        window_start, window_end, length = breaks[k]
+        if done <= window_start:
+            return True
+        if done > window_end + EPS:
+            return False
+        done += length
+    return True
 
 
 class _InfeasibleError(Exception):

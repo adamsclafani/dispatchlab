@@ -2,7 +2,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from dispatchlab.feasibility.schedule import RouteEvaluator, break_start
+from dispatchlab.feasibility.schedule import RouteEvaluator, break_start, can_postpone
 from dispatchlab.feasibility.violations import ViolationKind, clock, duration
 from dispatchlab.instance import Instance
 from tests.helpers import driver, line_instance, order
@@ -204,3 +204,37 @@ def test_duration(seconds: float, expected: str) -> None:
 )
 def test_break_start(t: float, next_done: float, expected: float | None) -> None:
     assert break_start(t, [(0, 50, 10), (100, 200, 10)], 1, next_done) == expected
+
+
+@pytest.mark.parametrize(
+    ("breaks", "done", "expected"),
+    [
+        ([(100, 200, 10)], 50, True),  # reached before the window opens
+        ([(100, 200, 10)], 200, True),  # reached as the window closes
+        ([(100, 200, 10)], 250, False),  # reached too late
+        ([(100, 200, 10), (150, 205, 10)], 190, True),  # the second starts at 200
+        ([(100, 200, 10), (150, 195, 10)], 190, False),  # the second would start at 200
+        ([(100, 200, 10), (300, 310, 10), (305, 312, 10)], 190, True),  # waits from 300
+    ],
+)
+def test_can_postpone(
+    breaks: list[tuple[float, float, float]], done: float, expected: bool
+) -> None:
+    assert can_postpone(breaks, 0, done) is expected
+
+
+def test_a_break_waits_when_postponing_it_would_make_the_next_one_late() -> None:
+    # The first break (801-1392) could wait for the delivery, done at 1300, but the
+    # second (802-851) waits behind it and would then be late: both are taken at the
+    # pickup instead. Found by Hypothesis in the simulator tests (#21).
+    inst = line_instance(
+        [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000))],
+        [driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)])],
+    )
+    sched = RouteEvaluator(inst).evaluate(0, list(pd(inst)))
+    assert sched.feasible
+    assert [(b.break_index, b.position, b.start) for b in sched.breaks] == [
+        (1, 1, 801),
+        (0, 1, 803),
+    ]
+    assert [v.start for v in sched.visits] == [300, 1854]
