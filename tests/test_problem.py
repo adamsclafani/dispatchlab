@@ -32,6 +32,17 @@ def test_json_round_trip(tiny_problem: Problem, tmp_path: Path) -> None:
     assert Problem.from_json_file(out) == tiny_problem
 
 
+def test_break_policy(tiny_problem_path: Path) -> None:
+    raw = load_raw(tiny_problem_path)
+    assert "break_policy" not in raw
+    assert Problem.model_validate(raw).break_policy == "flexible"
+    raw["break_policy"] = "earliest"
+    assert Problem.model_validate(raw).break_policy == "earliest"
+    raw["break_policy"] = "latest"
+    with pytest.raises(ValidationError, match="break_policy"):
+        Problem.model_validate(raw)
+
+
 def test_rejects_duplicate_order_ids(tiny_problem_path: Path) -> None:
     raw = load_raw(tiny_problem_path)
     raw["orders"][1]["id"] = "o1"

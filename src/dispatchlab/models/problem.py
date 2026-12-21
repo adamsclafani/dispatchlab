@@ -4,12 +4,14 @@ from collections import Counter
 from collections.abc import Iterable
 from functools import cached_property
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import model_validator
 
 from dispatchlab.models.entities import Driver, Order, Vehicle
 from dispatchlab.models.primitives import AnyLocation, DomainModel, PlanarLocation
+
+BreakPolicy = Literal["flexible", "earliest"]
 
 
 def _repeated(ids: Iterable[str]) -> list[str]:
@@ -23,6 +25,9 @@ class Problem(DomainModel):
     orders: tuple[Order, ...]
     vehicles: tuple[Vehicle, ...]
     drivers: tuple[Driver, ...]
+    break_policy: BreakPolicy = "flexible"
+    """Where drivers take their breaks: anywhere that keeps the route feasible
+    (``"flexible"``) or as early as possible (``"earliest"``). See docs/conventions.md."""
 
     @model_validator(mode="after")
     def _check_references(self) -> Self:

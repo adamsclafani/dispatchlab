@@ -6,8 +6,21 @@ Schedule rules:
 * Arriving early at a stop means waiting until it is ready; service then starts.
   Starting service after the window closes is a ``TIME_WINDOW`` violation.
 * The driver leaves a stop as soon as its service is done.
-* Breaks are taken in order of window start, at the current stop (or depot) before
-  departing, using the earliest-break policy:
+* Breaks are taken in order of window start. Where they go depends on the problem's
+  ``break_policy``.
+
+  ``"flexible"`` (the default): a break may go anywhere on a leg between two points of
+  the route, including partway through the drive or while waiting at the next stop;
+  see :mod:`dispatchlab.feasibility.breaks` for the timing of a leg. The route is
+  feasible if some choice of legs keeps everything on time. The schedule reported is
+  the one that gets the driver back to its end depot earliest, with ties going to the
+  choice that takes breaks on the earliest legs. Breaks still pending at the end depot
+  are allowed only if they can still start inside their windows after the return. If
+  no choice works, the schedule follows the one that gets furthest along the route,
+  and from the point where every choice fails a break is put on a leg only when
+  postponing it past the next point would make it, or a break behind it, too late.
+
+  ``"earliest"``: breaks are taken at the current stop (or depot) before departing:
 
   1. if the break window is already open, take the break now;
   2. otherwise, if postponing it to the next stop would make it, or a break behind it
@@ -15,11 +28,13 @@ Schedule rules:
      opens and take it;
   3. otherwise postpone it.
 
-  A break that can only start after its window closes is a ``BREAK_MISSED`` violation.
-  The model only accepts breaks that can be taken one after another inside their
-  windows, so this cannot happen in a valid problem; the check stays for safety.
   Breaks still pending when the driver reaches the end depot are not required: the
   shift is over.
+
+  Under either policy, a break that starts after its window closes is a
+  ``BREAK_MISSED`` violation. The model only accepts breaks that can be taken one after
+  another inside their windows, so with ``"earliest"`` this cannot happen in a valid
+  problem; with ``"flexible"`` it means no choice of legs keeps the breaks on time.
 * Arriving at the end depot after ``shift.end`` is a ``SHIFT_END`` violation.
 * Serving an order pinned to another driver (``Order.driver_id``) is a ``WRONG_DRIVER``
   violation, reported once per order: at its pickup, or at its delivery if the pickup
@@ -28,7 +43,16 @@ Schedule rules:
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
+from dispatchlab.feasibility.breaks import (
+    BreakSpec,
+    BreakTable,
+    Leg,
+    can_postpone,
+    fallback,
+    place,
+)
 from dispatchlab.feasibility.violations import Violation, ViolationKind, clock, duration
 from dispatchlab.instance import Instance, NodeKind
 from dispatchlab.models import Driver
@@ -49,7 +73,9 @@ class Visit:
 
 @dataclass(frozen=True, slots=True)
 class BreakVisit:
-    """A break taken after ``position`` stops (0 means at the start depot)."""
+    """A break taken after ``position`` stops (0 means after leaving the start depot)
+    and before the next one. Under the flexible policy it may start while driving or
+    while waiting at the next stop."""
 
     break_index: int
     position: int
@@ -74,10 +100,6 @@ class RouteSchedule:
     @property
     def duration(self) -> float:
         return self.end_arrival - self.start_time
-
-
-BreakSpec = tuple[float, float, float]
-"""A break as (window start, window end, duration)."""
 
 
 def sorted_breaks(driver: Driver) -> tuple[BreakSpec, ...]:
@@ -107,24 +129,6 @@ def break_start(
     return window_start
 
 
-def can_postpone(breaks: Sequence[BreakSpec], first: int, done: float) -> bool:
-    """Whether break ``first`` can wait for the next stop, where service ends at ``done``.
-
-    Breaks are taken in order, so the breaks behind it wait too. Taken in turn from
-    ``done``, each must start inside its window. A break whose window opens at or after
-    the time it is reached starts at its window start either way, and so does every
-    break after it, so the check stops there.
-    """
-    for k in range(first, len(breaks)):
-        window_start, window_end, length = breaks[k]
-        if done <= window_start:
-            return True
-        if done > window_end + EPS:
-            return False
-        done += length
-    return True
-
-
 class _InfeasibleError(Exception):
     """Raised internally to stop at the first violation in fail-fast mode."""
 
@@ -143,9 +147,21 @@ class RouteEvaluator:
         # Nested lists make scalar lookups in a Python loop much faster than numpy.
         self.dist: list[list[float]] = instance.matrix.distance.tolist()
         self.dur: list[list[float]] = instance.matrix.duration.tolist()
+        flexible = instance.problem.break_policy == "flexible"
+        self.tables: list[BreakTable | None] = [
+            BreakTable(sorted_breaks(d)) if flexible and d.breaks else None
+            for d in instance.problem.drivers
+        ]
+        """Per driver, the table for flexible breaks, or ``None`` when the driver has no
+        breaks or the policy is earliest (the two policies agree without breaks)."""
+
+    def _run(self, driver: int, route: Sequence[int], *, fail_fast: bool) -> "_RouteRun":
+        if self.tables[driver] is None:
+            return _RouteRun(self, driver, route, fail_fast=fail_fast)
+        return _FlexibleRun(self, driver, route, fail_fast=fail_fast)
 
     def evaluate(self, driver: int, route: Sequence[int]) -> RouteSchedule:
-        return _RouteRun(self, driver, route, fail_fast=False).run()
+        return self._run(driver, route, fail_fast=False).run()
 
     def service_end(self, t: float, here: int, node: int) -> float:
         """When service at ``node`` ends (the arrival, for an end depot) if the driver
@@ -158,7 +174,7 @@ class RouteEvaluator:
 
     def is_feasible(self, driver: int, route: Sequence[int]) -> bool:
         try:
-            _RouteRun(self, driver, route, fail_fast=True).run()
+            self._run(driver, route, fail_fast=True).run()
         except _InfeasibleError:
             return False
         return True
@@ -225,6 +241,17 @@ class _RouteRun:
             violations=tuple(self.violations),
         )
 
+    def leg(self, nxt: int, served: int) -> tuple[float, float]:
+        """Drive from the current point to ``nxt``, taking breaks on the way.
+
+        ``served`` is the number of stops served so far. Returns when the driver reaches
+        ``nxt`` and when it is ready for service there (later, after a break taken while
+        waiting there).
+        """
+        self.take_breaks(nxt, served)
+        arrival = self.t + self.dur[self.here][nxt]
+        return arrival, arrival
+
     def take_breaks(self, nxt: int, served: int) -> None:
         """Take every pending break the earliest-break policy says to take before leaving."""
         while self.taken < len(self.break_specs):
@@ -269,9 +296,8 @@ class _RouteRun:
                 stop_index=k,
             )
 
-        self.take_breaks(node, k)
-        arrival = self.t + self.dur[self.here][node]
-        start = max(arrival, idx.ready[node])
+        arrival, ready = self.leg(node, k)
+        start = max(ready, idx.ready[node])
         late = start - idx.due[node]
         if late > EPS:
             self.violate(
@@ -318,9 +344,8 @@ class _RouteRun:
 
     def finish(self) -> None:
         end = self.idx.end(self.driver)
-        self.take_breaks(end, len(self.route))
+        _, self.t = self.leg(end, len(self.route))
         self.distance += self.dist[self.here][end]
-        self.t += self.dur[self.here][end]
         self.here = end
         late = self.t - self.drv.shift.end
         if late > EPS:
@@ -330,3 +355,58 @@ class _RouteRun:
                 f"ends at {clock(self.drv.shift.end)}",
                 amount=late,
             )
+
+
+class _FlexibleRun(_RouteRun):
+    """A route under the flexible break policy, for a driver with breaks.
+
+    :meth:`place` chooses the legs of the breaks before the route is walked; past the
+    point where every choice fails, :meth:`fallback` chooses leg by leg.
+    """
+
+    def __init__(
+        self, evaluator: RouteEvaluator, driver: int, route: Sequence[int], *, fail_fast: bool
+    ) -> None:
+        super().__init__(evaluator, driver, route, fail_fast=fail_fast)
+        table = evaluator.tables[driver]
+        assert table is not None
+        self.table = table
+        self.plan, self.placed = self.place()
+        if fail_fast and not self.placed:
+            raise _InfeasibleError
+
+    def place(self) -> tuple[list[int], bool]:
+        """Breaks taken by the end of each leg (see :func:`~dispatchlab.feasibility.breaks.place`),
+        and whether the whole route is placed. Leg ``g`` starts after ``g`` stops."""
+        idx, dur = self.idx, self.dur
+        path = [idx.start(self.driver), *self.route, idx.end(self.driver)]
+        legs: list[Leg] = [
+            (dur[a][b], idx.ready[b], idx.due[b], idx.service[b]) for a, b in pairwise(path)
+        ]
+        labels = [self.t] + [float("inf")] * self.table.n
+        plan = place(self.table, labels, legs, self.drv.shift.end)
+        return plan, len(plan) == len(legs)
+
+    def leg(self, nxt: int, served: int) -> tuple[float, float]:
+        table, b = self.table, self.taken
+        e = self.plan[served] if served < len(self.plan) else self.fallback(nxt, b)
+        t, travel = self.t, self.dur[self.here][nxt]
+        for k, start in zip(range(b, e), table.starts(t, b, e), strict=True):
+            number = self.break_numbers[k]
+            brk = self.drv.breaks[number]
+            close = brk.window.end
+            if start > close + EPS:
+                self.violate(
+                    ViolationKind.BREAK_MISSED,
+                    f"break {number + 1} can start at {clock(start)} at the earliest, "
+                    f"{duration(start - close)} after its window closes at {clock(close)}",
+                    amount=start - close,
+                )
+            self.breaks.append(BreakVisit(number, served, start, start + brk.duration))
+        self.taken = e
+        return table.arrival(t, travel, b, e), table.ready(t, travel, b, e)
+
+    def fallback(self, nxt: int, b: int) -> int:
+        idx = self.idx
+        leg = (self.dur[self.here][nxt], idx.ready[nxt], idx.due[nxt], idx.service[nxt])
+        return fallback(self.table, self.t, b, leg, to_end=idx.kind[nxt] is NodeKind.END)

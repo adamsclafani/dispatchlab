@@ -69,13 +69,52 @@ checker and by every solver, so they always agree on what is feasible.
 - Arriving early at a stop means waiting until it is ready. A pickup is ready at the
   later of its window start and the order's release time.
 - The driver leaves each stop as soon as service ends.
-- Breaks are taken in order of window start, at the current stop or depot, before
-  departing. A break is taken as soon as its window is open. If the window is not open
-  yet, the driver waits for it only when postponing the break to the next stop would
-  make it start too late, or would make a break behind it, which waits too, start too
-  late. Otherwise the break is postponed. With valid problems, breaks are never missed.
-- Breaks still pending when the driver reaches the end depot are not required.
+- Breaks are taken in order of window start. Where they go depends on the problem's
+  `break_policy` (see below).
 - Times in messages and reports are shown as `HH:MM` since the horizon start.
+
+## Break policies
+
+`Problem.break_policy` is `"flexible"` (the default) or `"earliest"`. The two agree for
+drivers without breaks, so Li & Lim results do not depend on it.
+
+Flexible: a break may go anywhere on a leg between two points of the route, the depots
+included. It can start at the point the driver leaves, partway through the drive (the
+driver pulls over), or while the driver waits at the next stop before service. Within
+its leg it starts as early as it can: when the driver leaves, or when its window opens
+if that is later. The driver drives whenever it is not on a break, so it is ready for
+service at the next stop at the later of the end of its breaks and its departure plus
+travel time plus break time. Starting a break earlier on the same leg never makes
+anything later, so the only choice is which leg each break goes on.
+
+- A route is feasible if some choice of legs keeps every stop, every break and the
+  shift end on time.
+- Breaks still pending at the end depot are allowed only if they can still be taken
+  after the return, one after another, each starting inside its window. Otherwise a
+  driver could put off every break until the shift is over.
+- The schedule reported for a feasible route is the one that gets the driver back
+  earliest. Ties go to the choice that takes breaks on the earliest legs.
+- For an infeasible route, the schedule follows the choice that gets furthest along the
+  route. From the first point that no choice reaches on time, a break goes on a leg
+  only if postponing it past the leg's end would make it, or a break behind it, start
+  too late. Violations are reported from that point.
+
+The scheduler finds the choice with labels: for each point of the route and each
+number of breaks taken, the earliest time service there can end. Drivers have few
+breaks, so this costs little more than a plain simulation.
+(`dispatchlab.feasibility.breaks` has the details.) This matches how OR-Tools models
+breaks, so OR-Tools routes pass the checker unchanged.
+
+Earliest: breaks are taken at the current stop or depot, before departing. A break is
+taken as soon as its window is open. If the window is not open yet, the driver waits
+for it only when postponing the break to the next stop would make it start too late,
+or would make a break behind it, which waits too, start too late. Otherwise the break
+is postponed. With valid problems, breaks are never missed. Breaks still pending when
+the driver reaches the end depot are not required. This was the only policy before
+flexible placement and is kept for comparison and to reproduce older results.
+
+In `RouteSchedule.breaks` (and in exported schedules) a break's position is the number
+of stops served before it: 0 means on the leg from the start depot.
 
 ## Node numbering
 

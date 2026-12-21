@@ -74,9 +74,9 @@ instance.
 | [li-lim-100-greedy](results/li-lim-100-greedy.md) | greedy | 56 / 56 | 592 (402) | +71.7% | - | 0.7 s |
 | [li-lim-100-ls](results/li-lim-100-ls.md) | ls | 56 / 56 | 488 (402) | +12.8% | -31.8% | 11.5 s |
 | [li-lim-100-ls](results/li-lim-100-ls.md) | ls-best | 56 / 56 | 484 (402) | +12.9% | -31.7% | 14.2 s |
-| [city-60-greedy](results/city-60-greedy.md) | greedy | 10 / 10 | 55 | - | - | 0.2 s |
-| [city-60-ls](results/city-60-ls.md) | ls | 10 / 10 | 54 | - | -15.5% | 2.9 s |
-| [city-60-ls](results/city-60-ls.md) | ls-best | 10 / 10 | 56 | - | -13.2% | 3.1 s |
+| [city-60-greedy](results/city-60-greedy.md) | greedy | 10 / 10 | 51 | - | - | 0.2 s |
+| [city-60-ls](results/city-60-ls.md) | ls | 10 / 10 | 53 | - | -18.2% | 3.6 s |
+| [city-60-ls](results/city-60-ls.md) | ls-best | 10 / 10 | 51 | - | -18.6% | 4.8 s |
 
 With a 30 s limit per instance, ALNS means over seeds 0 to 2:
 
@@ -86,10 +86,10 @@ With a 30 s limit per instance, ALNS means over seeds 0 to 2:
 | [li-lim-100-alns](results/li-lim-100-alns.md) | alns-vehicles | 168 / 168 | 403.7 (402) | +1.0% | -38.2% | 30 s each |
 | [li-lim-100-alns](results/li-lim-100-alns.md) | ortools | 56 / 56 | 447 (402) | +4.4% | -36.3% | 30 s each |
 | [li-lim-100-alns](results/li-lim-100-alns.md) | ortools-vehicles | 56 / 56 | 431 (402) | +5.7% | -35.6% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | alns | 30 / 30 | 49 | - | -26.4% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | alns-vehicles | 30 / 30 | 40.7 | - | -23.9% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | ortools | 10 / 10 | 54 | - | -16.4% | 30 s each |
-| [city-60-alns](results/city-60-alns.md) | ortools-vehicles | 10 / 10 | 52 | - | -14.1% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | alns | 30 / 30 | 48 | - | -28.6% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | alns-vehicles | 30 / 30 | 39.3 | - | -26.3% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | ortools | 10 / 10 | 48 | - | -24.9% | 30 s each |
+| [city-60-alns](results/city-60-alns.md) | ortools-vehicles | 10 / 10 | 41 | - | -21.9% | 30 s each |
 
 Greedy insertion is a baseline: it matches the best known vehicle count on only 2 of
 56 Li & Lim instances. Local search (`ls`, M3) starts from greedy and applies
@@ -98,7 +98,7 @@ matches the best known vehicle count on 9 instances.
 
 Local search minimizes total distance only. Vehicles drop as a side effect when a
 route is emptied, but a move may also open a vehicle if that shortens the total, as
-`ls-best` does on city seed 3 (7 vehicles where greedy uses 6). Since Li & Lim ranks by
+`ls` does on city seed 3 (6 vehicles where greedy uses 5). Since Li & Lim ranks by
 vehicles first, `alns-vehicles` (M4) minimizes vehicles first, then distance.
 
 First- and best-improvement end in similar places: best-improvement scans whole
@@ -108,9 +108,10 @@ is only slightly slower.
 `alns-vehicles` matches the best known solution exactly on 44 of 56 Li & Lim instances
 with every seed and on 50 with at least one, and reaches the best known vehicle count
 everywhere but lrc202 with at least one seed. `alns` minimizes distance only: it is slightly shorter than the best
-known solutions on average because it uses more vehicles. On the city instances the
-OR-Tools results are hurt by a mismatch in how breaks are scheduled. See
-[docs/alns.md](../docs/alns.md) for the full comparison and its caveats.
+known solutions on average because it uses more vehicles. City results use flexible
+break placement (the default since #16), which OR-Tools models the same way, so its
+city routes now pass the checker unchanged. See [docs/alns.md](../docs/alns.md) for the
+full comparison and its caveats.
 
 ### Simulated days
 
@@ -120,11 +121,11 @@ delays. Means per day:
 
 | Policy | Distance, no delays | vs insert | On time, with delays | Lateness, with delays | Decision time |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| insert | 461.9 km | - | 79.3% | 260 min | 1.6 s |
-| periodic:30m | 391.9 km | -15.0% | 84.4% | 147 min | 15 s |
-| periodic:10m | 378.6 km | -17.9% | 84.5% | 141 min | 45 s |
-| arrival | 371.5 km | -19.3% | 82.0% | 187 min | 41 s |
-| periodic:10m,arrival | 367.6 km | -20.2% | 83.1% | 167 min | 84 s |
+| insert | 456.2 km | - | 79.3% | 252 min | 2.0 s |
+| periodic:30m | 387.9 km | -14.9% | 84.8% | 129 min | 19 s |
+| periodic:10m | 375.6 km | -17.5% | 82.3% | 165 min | 56 s |
+| arrival | 365.6 km | -19.7% | 83.8% | 147 min | 51 s |
+| periodic:10m,arrival | 363.3 km | -20.2% | 81.8% | 158 min | 107 s |
 
 What these mean, and how consistent the differences are from day to day, is discussed
 in [docs/simulation.md](../docs/simulation.md#results).

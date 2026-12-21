@@ -173,11 +173,13 @@ def test_emptying_a_route_is_feasible_and_saves_its_distance() -> None:
 
 
 def test_join_waits_for_a_pending_break_to_settle() -> None:
-    # The break (window 1000-1200) is taken after the last stop. Moving o1's delivery
-    # later shifts the break, and the check must follow the suffix until it settles.
+    # Earliest policy: the break (window 1000-1200) is taken after the last stop. Moving
+    # o1's delivery later shifts the break, and the check must follow the suffix until
+    # it settles.
     inst = line_instance(
         [order("o1", 0.1, 0.2), order("o2", 0.3, 0.4, pw=(900, 2000))],
         [driver("d1", breaks=[(1000, 1200, 100)])],
+        break_policy="earliest",
     )
     idx = inst.nodes
     p1, d1, p2, d2 = idx.pickup(0), idx.delivery(0), idx.pickup(1), idx.delivery(1)
@@ -187,11 +189,12 @@ def test_join_waits_for_a_pending_break_to_settle() -> None:
 
 
 def test_a_break_waits_when_postponing_it_would_make_the_next_one_late() -> None:
-    # As in test_schedule: the second break (802-851) would be late if the first
-    # (801-1392) waited for the delivery, so both are taken at the pickup (#21).
+    # As in test_schedule (earliest policy): the second break (802-851) would be late if
+    # the first (801-1392) waited for the delivery, so both are taken at the pickup (#21).
     inst = line_instance(
         [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000)), order("o1", 1.3, 1.3)],
         [driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)])],
+        break_policy="earliest",
     )
     idx = inst.nodes
     p0, d0, p1, d1 = idx.pickup(0), idx.delivery(0), idx.pickup(1), idx.delivery(1)
@@ -237,3 +240,22 @@ def test_pinned_orders_only_fit_their_driver() -> None:
 
 def test_unpinned_instances_skip_the_pin_check() -> None:
     assert IncrementalEvaluator(line_instance([order("o1", 0.1, 0.2)])).pinned is None
+
+
+def test_join_moves_a_flexible_break_to_another_leg() -> None:
+    # Alone, o1 lets the break wait until after the return (back at 400, window open to
+    # 500). With o2 added at the end, the break must go on a leg after o1's delivery
+    # (due at 250): taking it when its window opens, at o1's pickup, would make that late.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2, dw=(0, 250)), order("o2", 0.5, 0.6)],
+        [driver("d1", breaks=[(100, 500, 100)])],
+        break_policy="flexible",
+    )
+    idx = inst.nodes
+    p2, d2 = idx.pickup(1), idx.delivery(1)
+    state = IncrementalEvaluator(inst).route(0, [idx.pickup(0), idx.delivery(0)])
+    assert state.splice_feasible(2, [p2, d2], 3)
+    best = state.best_pair_insertion(p2, d2)
+    assert best is not None
+    assert best[1:] == (2, 2)
+    assert best[0] == pytest.approx(800)

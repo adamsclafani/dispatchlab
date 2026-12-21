@@ -1,12 +1,14 @@
 """Hypothesis strategies for random problems and the solutions built on them."""
 
 import random
+from collections.abc import Sequence
 from typing import Any
 
 from hypothesis import strategies as st
 
 from dispatchlab.feasibility import IncrementalEvaluator
 from dispatchlab.instance import Instance
+from dispatchlab.models import BreakPolicy
 from tests.helpers import driver, line_instance, order
 
 
@@ -31,11 +33,13 @@ def random_instances(
     max_drivers: int = 3,
     loose: bool = False,
     pinned: bool = False,
+    policies: Sequence[BreakPolicy] = ("flexible", "earliest"),
 ) -> Instance:
     """Small random line instances: mixed windows, loads, shifts and breaks.
 
     With ``loose``, windows and shifts are wide, so most routes and moves are feasible.
-    With ``pinned``, some orders may only be served by one given driver.
+    With ``pinned``, some orders may only be served by one given driver. The break
+    policy is drawn from ``policies``.
     """
     pickup_widths = [4000, 8000] if loose else [0, 300, 1500, 4000, 8000]
     delivery_widths = [9000, 20000] if loose else [0, 600, 2000, 5000, 9000]
@@ -78,7 +82,7 @@ def random_instances(
             pin = draw(st.integers(-len(drivers), len(drivers) - 1))  # about half pinned
             if pin >= 0:
                 o["driver_id"] = drivers[pin]["id"]
-    return line_instance(orders, drivers)
+    return line_instance(orders, drivers, break_policy=draw(st.sampled_from(policies)))
 
 
 def random_routes(instance: Instance, rnd: random.Random) -> list[list[int]]:

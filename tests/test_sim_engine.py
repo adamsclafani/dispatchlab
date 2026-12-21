@@ -6,8 +6,8 @@ from hypothesis import HealthCheck, given, settings
 
 from dispatchlab.feasibility import RouteEvaluator
 from dispatchlab.instance import Instance
-from dispatchlab.models import Break, Problem, Solution
-from dispatchlab.sim.engine import Decision, FixedPlan, Simulator, rested
+from dispatchlab.models import Break, Solution
+from dispatchlab.sim.engine import Decision, FixedPlan, Simulator, Status, rested
 from dispatchlab.sim.scenario import DelayModel
 from dispatchlab.solvers import GreedyInsertion
 from tests.helpers import LineProvider, driver, line_instance, order
@@ -20,8 +20,7 @@ def released_at_zero(instance: Instance) -> Instance:
     """The same instance with every order known from the start."""
     problem = instance.problem
     orders = tuple(o.model_copy(update={"release_time": 0.0}) for o in problem.orders)
-    return Instance.build(Problem(orders=orders, vehicles=problem.vehicles,
-                                  drivers=problem.drivers), LineProvider())  # fmt: skip
+    return Instance.build(problem.model_copy(update={"orders": orders}), LineProvider())
 
 
 def events(log: list[dict[str, Any]], driver_id: str, kind: str) -> list[dict[str, Any]]:
@@ -181,6 +180,52 @@ def test_commitment_of_a_travelling_driver() -> None:
     assert c.on_board == (0,)  # the committed pickup will be on board
     assert c.plan == (idx.delivery(0),)
     assert c.idle_since is None
+
+
+def long_leg(*extra: dict[str, Any]) -> Instance:
+    # The delivery is 1000 s from the pickup; the break window [300, 400] opens and
+    # closes on the way.
+    return line_instance(
+        [order("o1", 0.1, 1.1, dw=(0, 1200)), *extra],
+        [driver("d1", breaks=[(300, 400, 100)])],
+        break_policy="flexible",
+    )
+
+
+def test_a_flexible_break_is_taken_on_the_way() -> None:
+    sim = run_fixed(long_leg())
+    trace = [(e["event"], e.get("stop"), e["t"]) for e in sim.log if e.get("driver") == "d1"]
+    assert trace == [
+        ("accept", None, 0),
+        ("depart", "pickup", 0),
+        ("arrive", "pickup", 100),
+        ("start", "pickup", 100),
+        ("complete", "pickup", 100),
+        ("depart", "delivery", 100),
+        ("break", None, 300),
+        ("arrive", "delivery", 1200),
+        ("start", "delivery", 1200),
+        ("complete", "delivery", 1200),
+        ("depart", "end depot", 1200),
+        ("arrive", "end depot", 2300),
+    ]
+
+
+def test_commitment_of_a_driver_on_a_break_on_the_way() -> None:
+    seen = []
+
+    def look(sim: Simulator) -> Decision:
+        seen.append((sim.drivers[0].status, sim.commitment(0)))
+        return Decision()
+
+    inst = long_leg(order("o2", 0.3, 0.4, release_time=350))
+    Simulator(inst, Scripted(lambda s: plan_for(s, 0), look)).run()
+    status, c = seen[0]
+    assert status is Status.BREAK
+    assert c.node == inst.nodes.delivery(0)
+    assert c.free_at == 1200  # the planned leg: 1000 s of driving and the break
+    assert c.breaks_done == 1
+    assert c.on_board == ()
 
 
 @pytest.mark.parametrize(

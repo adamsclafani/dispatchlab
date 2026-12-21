@@ -20,12 +20,13 @@ each quantity is off by less than 0.001 of its unit, so a route that fits with l
 slack than that may be rejected. Arc costs round to nearest and only steer the search.
 
 The result is translated back to a :class:`Solution` and re-simulated with
-dispatchlab's own scheduler. Without breaks the two models agree. With breaks they do
-not: OR-Tools may start a break anywhere in its window, for example later during a
-wait, while dispatchlab takes it as soon as the window opens (see
-``docs/conventions.md``). A route that fails dispatchlab's check drops the order at its
-first violation until it passes; dropped orders are then put back by cheapest feasible
-insertion where they fit. :attr:`OrTools.last_info` counts both.
+dispatchlab's own scheduler. Without breaks, or under the flexible break policy, the two
+models agree: OR-Tools also lets a break start anywhere on a leg, and leaves a break
+until after the route only if its window is still open then. Under the earliest-break
+policy they do not (see ``docs/conventions.md``). A route that fails dispatchlab's
+check drops the order at its first violation until it passes; dropped orders are then
+put back by cheapest feasible insertion where they fit. :attr:`OrTools.last_info`
+counts both.
 """
 
 import math

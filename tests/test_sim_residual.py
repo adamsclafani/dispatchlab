@@ -6,7 +6,7 @@ from hypothesis import strategies as st
 
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
-from dispatchlab.models import Solution
+from dispatchlab.models import BreakPolicy, Solution
 from dispatchlab.sim.engine import Commitment, Decision, FixedPlan, Simulator
 from dispatchlab.sim.residual import Residual, build_residual
 from dispatchlab.sim.scenario import DelayModel
@@ -87,6 +87,7 @@ def test_replanning_with_overlapping_breaks_runs_a_plan_the_checker_accepts() ->
             driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)]),
             driver("d1", depot=1.8, shift=(732, 5915)),
         ],
+        break_policy="earliest",
     )
     sim = Simulator(inst, Replanner(inst), tick=150.0)
     sim.run()
@@ -136,10 +137,31 @@ def test_breaks_pushed_past_their_window_by_earlier_ones_end_when_they_start() -
     assert res.relaxed == 0
 
 
+@pytest.mark.parametrize(
+    ("policy", "start", "windows"),
+    [("earliest", 180, []), ("flexible", 150, [(150, 1000)])],
+)
+def test_an_open_break_comes_first_only_under_the_earliest_policy(
+    policy: BreakPolicy, start: float, windows: list[tuple[float, float]]
+) -> None:
+    # Free at 150 s with o1 on board and the break window open since 100 s: under the
+    # earliest policy the break is taken before the stand-in pickup, under the flexible
+    # policy it may still go on any leg.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2)], [driver("d1", breaks=[(100, 1000, 30)])], break_policy=policy
+    )
+    idx = inst.nodes
+    c = Commitment(0, idx.pickup(0), 150, None, 0, on_board=(0,), plan=(idx.delivery(0),))
+    drv = build_residual(inst, [c], []).instance.problem.drivers[0]
+    assert drv.shift.start == start
+    assert [(b.window.start, b.window.end) for b in drv.breaks] == windows
+
+
 def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     inst = line_instance(
         [order("o1", 0.1, 0.5, pickup_service_time=50), order("o2", 0.3, 0.4, release_time=120)],
         [driver("d1", breaks=[(100, 900, 30)]), driver("d2")],
+        break_policy="earliest",
     )
     seen: list[Residual] = []
 
@@ -159,7 +181,8 @@ def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     assert anchor.driver_id == "d1"
     assert anchor.delivery_window.end == 180
     assert o1.pickup == inst.problem.orders[0].pickup
-    # Free at 150 s, the open break is taken first, so the stand-in is due at 180 s.
+    # Free at 150 s, the open break is taken first (earliest policy), so the stand-in is
+    # due at 180 s.
     assert (o1.pickup_window.start, o1.pickup_window.end) == (180, 180)
     assert o1.pickup_service_time == 0
     assert o1.driver_id == "d1"

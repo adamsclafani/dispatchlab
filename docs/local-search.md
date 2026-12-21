@@ -31,6 +31,15 @@ costs time proportional to the new stops only:
    one stop at a time, until the time and the breaks taken match the cached schedule.
    From there on the rest is known to be unchanged and feasible.
 
+That describes the earliest-break policy. Under the flexible break policy (the default,
+see [conventions](conventions.md#break-policies)), a driver with breaks gets a
+`FlexibleRouteState` instead. For each position and each number of breaks taken, it
+caches the earliest time service there can end, and the latest time it may end for the
+rest of the route to stay feasible. The latest times are computed backward, from closed
+forms for the timing of a leg with breaks on it. The join then compares the new
+earliest times at `k` with the cached latest ones, in constant time (quadratic in the
+number of breaks), whether or not a break is pending.
+
 Load needs no check on the suffix. Each order's two stops move together, so the stops
 before the suffix are the same set as before and the load on the suffix is unchanged.
 

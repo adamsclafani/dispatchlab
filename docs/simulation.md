@@ -11,10 +11,10 @@ uv run dispatchlab simulate day.json --policy periodic:10m --seed 7 \
 
 ```
 Scenario: city-60o-10d-s1 (60 orders, 10 drivers), policy periodic:10m, seed 7
-Delivered 60 of 60 orders (0 rejected, 0 missed), 54 on time (90.0%)
-Lateness: 1.9 h in total, 29.2 min at worst; late breaks: 0; overtime: 5.8 min
-Distance: 398.8 km
-Decisions: 84 (51 with ALNS), 23.0 s deciding, 1.21 s at most
+Delivered 60 of 60 orders (0 rejected, 0 missed), 58 on time (96.7%)
+Lateness: 5.8 min in total, 4.0 min at worst; late breaks: 0; overtime: 0 s
+Distance: 430.0 km
+Decisions: 81 (48 with ALNS), 26.2 s deciding, 1.41 s at most
 ```
 
 The same scenario, policy and seed always give the same log.
@@ -52,9 +52,17 @@ a plan that is feasible on paper runs exactly as scheduled when there are no del
 
 - A driver leaves a stop as soon as service ends and waits at the next stop if it is
   early ("drive first").
-- Breaks follow the earliest-break policy, deciding with planned travel times, since
-  the driver cannot know the delay on the next leg. Both use one function,
-  `break_start`.
+- Breaks follow the problem's break policy, decided with planned travel times, since
+  the driver cannot know the delay on the next leg. Under the flexible policy (the
+  default), each time a driver sets off it places its remaining breaks on the rest of
+  its plan as the scheduler would, from where and when it is, and takes the ones on the
+  leg ahead. A break starts as early as it can on its leg: before setting off if its
+  window is open, otherwise on the way (the driver pulls over, and the leg is split
+  around the break) or at the next stop, before service, if the driver gets there
+  first. If delays leave no placement that keeps the plan on time, a break goes on the
+  leg ahead only when postponing it would make it late. The engine and the scheduler
+  share the placement code (`dispatchlab.feasibility.breaks`). Under the earliest
+  policy, both use `break_start`.
 - A driver whose plan runs out drives to its end depot. If it gets new work later it
   starts from there, and breaks it could have taken in full while idle, one after
   another, count as taken.
@@ -65,7 +73,8 @@ and on periodic ticks. Decisions take no simulated time. The engine refuses a de
 that breaks a commitment:
 
 - The stop a driver is driving to, waiting at or serving is fixed, and so is a break it
-  has started or is waiting for.
+  has started or is waiting for. Under the flexible policy, so are the breaks placed on
+  the leg it is driving.
 - A stop that has been served never appears in a plan again.
 - An order that has been picked up stays with its driver until it is delivered.
 - An accepted order is never left out of every plan.
@@ -79,7 +88,11 @@ it unchanged (`dispatchlab.sim.residual`):
 
 - Each driver starts where it is next free (after its committed stop or break) at the
   time it expects to be free, using planned travel times for the leg it is driving.
-  Its shift and the breaks it still owes carry over.
+  Its shift and the breaks it still owes carry over. A break window that has opened
+  is moved to open at the new start, and an overdue one to start then. Under the
+  earliest policy a driver with orders on board takes an open break before the
+  residual route starts, as the engine would; under the flexible policy it may still
+  go on any leg.
 - An order on board becomes a stand-in pickup at the driver's start, due exactly at
   its start time, with no service time, and pinned to that driver with the new
   `Order.driver_id` field. Pinning is enforced in the shared feasibility code, so
@@ -171,40 +184,48 @@ compares five policies on the ten 60-order, 10-driver city scenarios from M2
 (`dispatchlab generate --dynamic-share 0.5`, seeds 1 to 10), where 29.5 of 60 orders on
 average are released during the day. Each scenario ran with seeds 0 to 2, once without
 delays and once with spread 0.2 and a 5% incident rate, with 300 ALNS iterations per
-run: 300 simulated days in all. Means per day:
+run: 300 simulated days in all. Breaks are placed flexibly (the default since #16).
+Means per day:
 
 | Policy | On time (delays) | Lateness (delays) | Distance (no delays) | vs insert | ALNS runs | Decision time |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `insert` | 79.3% | 260 min | 461.9 km | - | 1 | 1.6 s |
-| `periodic:30m` | 84.4% | 147 min | 391.9 km | -15.0% | 16 | 15 s |
-| `periodic:10m` | 84.5% | 141 min | 378.6 km | -17.9% | 47 | 45 s |
-| `arrival` | 82.0% | 187 min | 371.5 km | -19.3% | 31 | 41 s |
-| `periodic:10m,arrival` | 83.1% | 167 min | 367.6 km | -20.2% | 78 | 84 s |
+| `insert` | 79.3% | 252 min | 456.2 km | - | 1 | 2.0 s |
+| `periodic:30m` | 84.8% | 129 min | 387.9 km | -14.9% | 16 | 19 s |
+| `periodic:10m` | 82.3% | 165 min | 375.6 km | -17.5% | 48 | 56 s |
+| `arrival` | 83.8% | 147 min | 365.6 km | -19.7% | 31 | 51 s |
+| `periodic:10m,arrival` | 81.8% | 158 min | 363.3 km | -20.2% | 78 | 107 s |
 
 What the numbers say:
 
 - Re-planning pays for itself in distance. Every policy that runs ALNS during the day
   is shorter than inserting new orders into the morning plan, on all 30 days of each
-  setting, by 15% to 21%. More re-planning gives shorter days, with diminishing
-  returns.
+  setting, by 15% to 20% on average. More re-planning gives shorter days, with
+  diminishing returns.
 - Without delays nothing is late under any policy: insertion and re-planning keep
   every window, as the tests require.
 - With delays, re-planning also reduces lateness, but less reliably than distance.
-  `periodic:10m` has less total lateness than `insert` on 20 of 30 days (119 minutes
-  less on average) and more on 10. Lateness from delays varies a lot from day to day:
-  under `insert` it ranges from 22 minutes to 17 hours, median 3.2 hours.
-- Periodic re-planning copes with delays better than re-planning on arrival: less
-  lateness than `arrival` on 19 of 30 days, 47 minutes less on average. A periodic
-  policy re-plans after a delay has shown itself, while `arrival` waits for the next
-  order. Arrival-triggered runs give the shortest routes.
-- `periodic:30m` gets most of the benefit for a third of the computing of
-  `periodic:10m`; their lateness differs on individual days in both directions
-  (13 better, 17 worse) without a clear winner.
+  `periodic:30m` has less total lateness than `insert` on 20 of 30 days (123 minutes
+  less on average) and more on 10; `periodic:10m` on 18 (87 minutes less on average).
+  Lateness from delays varies a lot from day to day: under `insert` it ranges from 1
+  minute to 15 hours, median 3.1 hours.
+- Among the re-planning policies no ranking by lateness holds from day to day.
+  `periodic:30m` has the least on average, and less than `periodic:10m` on 20 of 30
+  days, but periodic and arrival-triggered re-planning each win on about half of the
+  days. With earliest breaks (before #16), `periodic:10m` had the least lateness and
+  beat `arrival` on 19 of 30 days; differences of this size are within the day-to-day
+  spread. Arrival-triggered runs give the shortest routes.
+- `periodic:30m` gets most of the distance benefit for a third of the computing of
+  `periodic:10m`.
+- With delays, a break started after its window closed on 2 to 6 of the 30 days per
+  policy (none with earliest breaks). Flexible placement can put a break late in its
+  window, where a delay can push it past the end; the earliest policy takes it as soon
+  as possible, at the cost of routes that fit less.
 - No order was rejected: with 10 drivers for 60 orders, every order fit. Rejection and
   the `--wait` option are tested, but these scenarios do not exercise them.
 
 Decision times are wall clock with 6 runs in parallel; the slowest single decision
-took 4.5 s.
+took 4.3 s. They are longer than with earliest breaks (107 s instead of 84 s per day
+for `periodic:10m,arrival`) because checking moves with flexible breaks costs more.
 
 ## Limitations
 
@@ -217,7 +238,5 @@ took 4.5 s.
 - Drive-first departures commit a driver early: one that leaves for a stop whose window
   opens in an hour is committed to it for that hour. Waiting at the current stop until
   the latest safe departure would leave more room for new orders.
-- Breaks use the earliest-break policy, as everywhere else in dispatchlab. Flexible
-  break placement is #16.
 - Incident lengths are given in minutes; for planar benchmarks, whose time unit is not
   seconds, they should be scaled.

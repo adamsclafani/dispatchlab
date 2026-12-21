@@ -2,9 +2,11 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from dispatchlab.feasibility.schedule import RouteEvaluator, break_start, can_postpone
+from dispatchlab.feasibility.breaks import can_postpone
+from dispatchlab.feasibility.schedule import RouteEvaluator, break_start
 from dispatchlab.feasibility.violations import ViolationKind, clock, duration
 from dispatchlab.instance import Instance
+from dispatchlab.models import BreakPolicy
 from tests.helpers import driver, line_instance, order, with_unchecked_breaks
 
 
@@ -103,12 +105,13 @@ def test_empty_route_goes_depot_to_depot() -> None:
     assert sched.end_arrival == 500
 
 
-class TestBreaks:
+class TestEarliestBreaks:
     def test_break_already_open_is_taken_immediately(self) -> None:
         # Pickup service ends at 150, inside the break window [100, 1000].
         inst = line_instance(
             [order("o1", 0.1, 0.2, pickup_service_time=50)],
             [driver("d1", breaks=[(100, 1000, 30)])],
+            break_policy="earliest",
         )
         p, d = pd(inst)
         sched = RouteEvaluator(inst).evaluate(0, [p, d])
@@ -118,7 +121,9 @@ class TestBreaks:
 
     def test_break_waits_when_postponing_would_miss_it(self) -> None:
         # Window [50, 60]; the first stop is 100 s away, so the driver waits at the depot.
-        inst = line_instance([order("o1", 0.1, 0.2)], [driver("d1", breaks=[(50, 60, 30)])])
+        inst = line_instance(
+            [order("o1", 0.1, 0.2)], [driver("d1", breaks=[(50, 60, 30)])], break_policy="earliest"
+        )
         p, d = pd(inst)
         sched = RouteEvaluator(inst).evaluate(0, [p, d])
         (brk,) = sched.breaks
@@ -127,13 +132,21 @@ class TestBreaks:
         assert sched.feasible
 
     def test_break_postponed_to_a_later_stop(self) -> None:
-        inst = line_instance([order("o1", 0.1, 0.2)], [driver("d1", breaks=[(100, 500, 30)])])
+        inst = line_instance(
+            [order("o1", 0.1, 0.2)],
+            [driver("d1", breaks=[(100, 500, 30)])],
+            break_policy="earliest",
+        )
         p, d = pd(inst)
         (brk,) = RouteEvaluator(inst).evaluate(0, [p, d]).breaks
         assert (brk.position, brk.start) == (1, 100)
 
     def test_break_not_required_after_the_route_ends(self) -> None:
-        inst = line_instance([order("o1", 0.1, 0.2)], [driver("d1", breaks=[(5000, 6000, 30)])])
+        inst = line_instance(
+            [order("o1", 0.1, 0.2)],
+            [driver("d1", breaks=[(5000, 6000, 30)])],
+            break_policy="earliest",
+        )
         p, d = pd(inst)
         sched = RouteEvaluator(inst).evaluate(0, [p, d])
         assert sched.breaks == ()
@@ -142,7 +155,8 @@ class TestBreaks:
     def test_break_missed_after_a_long_break(self) -> None:
         # The model rejects these breaks, since the second cannot follow the first.
         inst = with_unchecked_breaks(
-            line_instance([order("o1", 0.1, 0.2)]), [(0, 10, 100), (20, 30, 10)]
+            line_instance([order("o1", 0.1, 0.2)], break_policy="earliest"),
+            [(0, 10, 100), (20, 30, 10)],
         )
         p, d = pd(inst)
         sched = RouteEvaluator(inst).evaluate(0, [p, d])
@@ -159,13 +173,15 @@ class TestBreaks:
     perm=st.permutations([0, 1, 2, 3]),
     shift_end=st.integers(500, 6000),
     brk=st.tuples(st.integers(0, 400), st.integers(0, 400), st.integers(1, 300)),
+    policy=st.sampled_from(["flexible", "earliest"]),
 )
-def test_fail_fast_agrees_with_full_evaluation(
+def test_fail_fast_agrees_with_full_evaluation(  # noqa: PLR0917 - one per strategy
     xs: list[int],
     ends: list[int],
     perm: list[int],
     shift_end: int,
     brk: tuple[int, int, int],
+    policy: BreakPolicy,
 ) -> None:
     a, w, dur = brk
     inst = line_instance(
@@ -174,6 +190,7 @@ def test_fail_fast_agrees_with_full_evaluation(
             order("o2", xs[2] / 10, xs[3] / 10, dw=(0, ends[1]), load={"weight_kg": 60}),
         ],
         [driver("d1", shift=(0, shift_end), breaks=[(a, min(a + w, shift_end), dur)])],
+        break_policy=policy,
     )
     route = [inst.nodes.pickup(0) + i for i in perm]
     ev = RouteEvaluator(inst)
@@ -230,6 +247,7 @@ def test_a_break_waits_when_postponing_it_would_make_the_next_one_late() -> None
     inst = line_instance(
         [order("o0", 1.3, 0.3, pw=(0, 1500), dw=(0, 5000))],
         [driver("d0", depot=1.6, shift=(0, 3635), breaks=[(802, 851, 51), (801, 1392, 2)])],
+        break_policy="earliest",
     )
     sched = RouteEvaluator(inst).evaluate(0, list(pd(inst)))
     assert sched.feasible

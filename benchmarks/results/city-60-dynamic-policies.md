@@ -1,6 +1,6 @@
 # Simulation: city-60-dynamic-policies
 
-Policies: insert, periodic:30m, periodic:10m, arrival, periodic:10m,arrival, with 300 ALNS iterations per run. Delays: none; spread 0.2, incidents 0.05. Seeds 0 to 2. Parallel runs: 6. dispatchlab 0.1.0.dev0.
+Policies: insert, periodic:30m, periodic:10m, arrival, periodic:10m,arrival, with 300 ALNS iterations per run. Delays: none; spread 0.2, incidents 0.05. Seeds 0 to 2. Parallel runs: 6. dispatchlab 0.1.0.
 
 Every policy plans the orders known at the start of the day with ALNS, inserts new orders by cheapest insertion and rejects those that do not fit; they differ in when ALNS re-plans. A seed sets the delays and the solver, so policies on the same scenario and seed meet the same delays on the same legs.
 
@@ -12,21 +12,21 @@ Means per simulated day. On time is the share of delivered orders whose pickup a
 
 | Policy | Days | Delivered | Rejected | On time | Lateness | Worst | Late breaks | Distance | vs insert | ALNS runs | Decision time | Slowest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| insert | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 461.9 km | 0.0% | 1.0 | 1.6 s | 2.14 s |
-| periodic:30m | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 391.9 km | -15.0% | 16.3 | 15.2 s | 3.58 s |
-| periodic:10m | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 378.6 km | -17.9% | 47.3 | 45.0 s | 3.22 s |
-| arrival | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 371.5 km | -19.3% | 30.5 | 40.9 s | 3.29 s |
-| periodic:10m,arrival | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 367.6 km | -20.2% | 77.7 | 83.7 s | 4.52 s |
+| insert | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 456.2 km | 0.0% | 1.0 | 2.0 s | 2.52 s |
+| periodic:30m | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 387.9 km | -14.9% | 16.1 | 18.8 s | 4.03 s |
+| periodic:10m | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 375.6 km | -17.5% | 47.7 | 55.5 s | 3.77 s |
+| arrival | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 365.6 km | -19.7% | 30.5 | 51.3 s | 3.79 s |
+| periodic:10m,arrival | 30 | 60.0 | 0.0 | 100.0% | 0.0 min | 0.0 min | 0.0 | 363.3 km | -20.2% | 77.5 | 106.5 s | 3.63 s |
 
 ### Delays: spread 0.2, incidents 0.05
 
 | Policy | Days | Delivered | Rejected | On time | Lateness | Worst | Late breaks | Distance | vs insert | ALNS runs | Decision time | Slowest |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| insert | 30 | 60.0 | 0.0 | 79.3% | 259.6 min | 89.9 min | 0.0 | 463.9 km | 0.0% | 1.0 | 1.6 s | 2.10 s |
-| periodic:30m | 30 | 60.0 | 0.0 | 84.4% | 147.3 min | 60.4 min | 0.0 | 387.2 km | -16.3% | 16.6 | 15.5 s | 3.20 s |
-| periodic:10m | 30 | 60.0 | 0.0 | 84.5% | 140.8 min | 69.0 min | 0.0 | 383.9 km | -17.0% | 48.6 | 45.0 s | 3.30 s |
-| arrival | 30 | 60.0 | 0.0 | 82.0% | 187.4 min | 83.7 min | 0.0 | 370.6 km | -19.8% | 30.5 | 41.8 s | 3.64 s |
-| periodic:10m,arrival | 30 | 60.0 | 0.0 | 83.1% | 166.9 min | 83.3 min | 0.0 | 366.0 km | -20.8% | 78.1 | 86.5 s | 4.48 s |
+| insert | 30 | 60.0 | 0.0 | 79.3% | 252.0 min | 89.1 min | 0.2 | 459.9 km | 0.0% | 1.0 | 2.0 s | 2.45 s |
+| periodic:30m | 30 | 60.0 | 0.0 | 84.8% | 129.1 min | 57.7 min | 0.1 | 386.5 km | -15.8% | 16.7 | 19.8 s | 3.88 s |
+| periodic:10m | 30 | 60.0 | 0.0 | 82.3% | 164.6 min | 86.6 min | 0.2 | 373.0 km | -18.7% | 48.4 | 58.2 s | 4.30 s |
+| arrival | 30 | 60.0 | 0.0 | 83.8% | 147.0 min | 73.1 min | 0.1 | 367.0 km | -20.0% | 30.5 | 52.2 s | 3.72 s |
+| periodic:10m,arrival | 30 | 60.0 | 0.0 | 81.8% | 157.7 min | 62.2 min | 0.1 | 364.9 km | -20.4% | 78.4 | 107.5 s | 4.17 s |
 
 ## Per scenario
 
@@ -34,103 +34,103 @@ Means over seeds.
 
 | Scenario | Delays | Policy | Delivered | On time | Lateness | Distance |
 | --- | --- | --- | ---: | ---: | ---: | ---: |
-| city-60o-10d-s1 | none | insert | 60.0 | 100.0% | 0.0 min | 519.2 km |
-| city-60o-10d-s1 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 412.1 km |
-| city-60o-10d-s1 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 401.7 km |
-| city-60o-10d-s1 | none | arrival | 60.0 | 100.0% | 0.0 min | 387.2 km |
-| city-60o-10d-s1 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 391.8 km |
-| city-60o-10d-s1 | spread 0.2, incidents 0.05 | insert | 60.0 | 77.8% | 295.5 min | 527.8 km |
-| city-60o-10d-s1 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 81.7% | 166.0 min | 403.6 km |
-| city-60o-10d-s1 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 84.4% | 188.9 min | 412.9 km |
-| city-60o-10d-s1 | spread 0.2, incidents 0.05 | arrival | 60.0 | 83.3% | 188.0 min | 386.4 km |
-| city-60o-10d-s1 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 83.3% | 121.1 min | 390.8 km |
-| city-60o-10d-s10 | none | insert | 60.0 | 100.0% | 0.0 min | 439.6 km |
-| city-60o-10d-s10 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 373.4 km |
-| city-60o-10d-s10 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 367.3 km |
-| city-60o-10d-s10 | none | arrival | 60.0 | 100.0% | 0.0 min | 350.0 km |
-| city-60o-10d-s10 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 339.7 km |
-| city-60o-10d-s10 | spread 0.2, incidents 0.05 | insert | 60.0 | 88.9% | 79.5 min | 435.1 km |
-| city-60o-10d-s10 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 85.0% | 109.6 min | 376.0 km |
-| city-60o-10d-s10 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 78.3% | 204.7 min | 371.8 km |
-| city-60o-10d-s10 | spread 0.2, incidents 0.05 | arrival | 60.0 | 76.7% | 239.2 min | 348.8 km |
-| city-60o-10d-s10 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 86.1% | 92.6 min | 351.0 km |
-| city-60o-10d-s2 | none | insert | 60.0 | 100.0% | 0.0 min | 426.3 km |
-| city-60o-10d-s2 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 376.0 km |
-| city-60o-10d-s2 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 374.9 km |
-| city-60o-10d-s2 | none | arrival | 60.0 | 100.0% | 0.0 min | 379.6 km |
-| city-60o-10d-s2 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 376.6 km |
-| city-60o-10d-s2 | spread 0.2, incidents 0.05 | insert | 60.0 | 80.6% | 139.8 min | 438.4 km |
-| city-60o-10d-s2 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 81.7% | 208.6 min | 380.0 km |
-| city-60o-10d-s2 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 85.0% | 99.6 min | 387.1 km |
-| city-60o-10d-s2 | spread 0.2, incidents 0.05 | arrival | 60.0 | 79.4% | 174.1 min | 374.9 km |
-| city-60o-10d-s2 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 80.0% | 250.0 min | 371.5 km |
-| city-60o-10d-s3 | none | insert | 60.0 | 100.0% | 0.0 min | 455.6 km |
-| city-60o-10d-s3 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 385.5 km |
+| city-60o-10d-s1 | none | insert | 60.0 | 100.0% | 0.0 min | 506.9 km |
+| city-60o-10d-s1 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 430.8 km |
+| city-60o-10d-s1 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 400.7 km |
+| city-60o-10d-s1 | none | arrival | 60.0 | 100.0% | 0.0 min | 395.5 km |
+| city-60o-10d-s1 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 392.9 km |
+| city-60o-10d-s1 | spread 0.2, incidents 0.05 | insert | 60.0 | 88.9% | 109.0 min | 517.4 km |
+| city-60o-10d-s1 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 87.2% | 122.2 min | 427.2 km |
+| city-60o-10d-s1 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 82.8% | 240.4 min | 405.4 km |
+| city-60o-10d-s1 | spread 0.2, incidents 0.05 | arrival | 60.0 | 80.6% | 256.8 min | 400.2 km |
+| city-60o-10d-s1 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 82.2% | 97.5 min | 389.8 km |
+| city-60o-10d-s10 | none | insert | 60.0 | 100.0% | 0.0 min | 437.9 km |
+| city-60o-10d-s10 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 362.5 km |
+| city-60o-10d-s10 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 356.4 km |
+| city-60o-10d-s10 | none | arrival | 60.0 | 100.0% | 0.0 min | 357.7 km |
+| city-60o-10d-s10 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 340.5 km |
+| city-60o-10d-s10 | spread 0.2, incidents 0.05 | insert | 60.0 | 68.9% | 450.0 min | 456.4 km |
+| city-60o-10d-s10 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 80.6% | 145.2 min | 369.6 km |
+| city-60o-10d-s10 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 85.0% | 150.7 min | 360.2 km |
+| city-60o-10d-s10 | spread 0.2, incidents 0.05 | arrival | 60.0 | 88.3% | 77.8 min | 360.1 km |
+| city-60o-10d-s10 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 78.9% | 190.8 min | 346.4 km |
+| city-60o-10d-s2 | none | insert | 60.0 | 100.0% | 0.0 min | 433.8 km |
+| city-60o-10d-s2 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 367.8 km |
+| city-60o-10d-s2 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 367.4 km |
+| city-60o-10d-s2 | none | arrival | 60.0 | 100.0% | 0.0 min | 364.4 km |
+| city-60o-10d-s2 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 366.0 km |
+| city-60o-10d-s2 | spread 0.2, incidents 0.05 | insert | 60.0 | 79.4% | 155.0 min | 428.7 km |
+| city-60o-10d-s2 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 87.2% | 126.7 min | 385.6 km |
+| city-60o-10d-s2 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 81.7% | 176.4 min | 377.8 km |
+| city-60o-10d-s2 | spread 0.2, incidents 0.05 | arrival | 60.0 | 77.2% | 182.9 min | 366.9 km |
+| city-60o-10d-s2 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 83.9% | 116.5 min | 365.7 km |
+| city-60o-10d-s3 | none | insert | 60.0 | 100.0% | 0.0 min | 429.9 km |
+| city-60o-10d-s3 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 371.5 km |
 | city-60o-10d-s3 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 362.9 km |
-| city-60o-10d-s3 | none | arrival | 60.0 | 100.0% | 0.0 min | 355.1 km |
-| city-60o-10d-s3 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 357.1 km |
-| city-60o-10d-s3 | spread 0.2, incidents 0.05 | insert | 60.0 | 77.2% | 246.0 min | 461.2 km |
-| city-60o-10d-s3 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 87.2% | 140.0 min | 363.1 km |
-| city-60o-10d-s3 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 83.9% | 127.2 min | 378.2 km |
-| city-60o-10d-s3 | spread 0.2, incidents 0.05 | arrival | 60.0 | 79.4% | 198.5 min | 350.3 km |
-| city-60o-10d-s3 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 81.1% | 197.3 min | 353.2 km |
-| city-60o-10d-s4 | none | insert | 60.0 | 100.0% | 0.0 min | 516.7 km |
-| city-60o-10d-s4 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 454.1 km |
-| city-60o-10d-s4 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 435.0 km |
-| city-60o-10d-s4 | none | arrival | 60.0 | 100.0% | 0.0 min | 414.9 km |
-| city-60o-10d-s4 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 411.6 km |
-| city-60o-10d-s4 | spread 0.2, incidents 0.05 | insert | 60.0 | 80.0% | 307.5 min | 508.7 km |
-| city-60o-10d-s4 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 88.3% | 97.2 min | 449.8 km |
-| city-60o-10d-s4 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 88.9% | 106.7 min | 439.4 km |
-| city-60o-10d-s4 | spread 0.2, incidents 0.05 | arrival | 60.0 | 80.0% | 151.3 min | 410.3 km |
-| city-60o-10d-s4 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 84.4% | 125.9 min | 393.1 km |
-| city-60o-10d-s5 | none | insert | 60.0 | 100.0% | 0.0 min | 438.9 km |
-| city-60o-10d-s5 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 385.3 km |
-| city-60o-10d-s5 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 366.8 km |
-| city-60o-10d-s5 | none | arrival | 60.0 | 100.0% | 0.0 min | 365.0 km |
-| city-60o-10d-s5 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 348.1 km |
-| city-60o-10d-s5 | spread 0.2, incidents 0.05 | insert | 60.0 | 83.9% | 136.5 min | 436.6 km |
-| city-60o-10d-s5 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 81.1% | 239.5 min | 387.6 km |
-| city-60o-10d-s5 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 79.4% | 179.7 min | 363.8 km |
-| city-60o-10d-s5 | spread 0.2, incidents 0.05 | arrival | 60.0 | 85.6% | 171.2 min | 367.2 km |
-| city-60o-10d-s5 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 84.4% | 113.9 min | 351.5 km |
-| city-60o-10d-s6 | none | insert | 60.0 | 100.0% | 0.0 min | 473.0 km |
-| city-60o-10d-s6 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 366.5 km |
-| city-60o-10d-s6 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 359.2 km |
-| city-60o-10d-s6 | none | arrival | 60.0 | 100.0% | 0.0 min | 351.4 km |
-| city-60o-10d-s6 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 350.8 km |
-| city-60o-10d-s6 | spread 0.2, incidents 0.05 | insert | 60.0 | 73.9% | 422.2 min | 470.0 km |
-| city-60o-10d-s6 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 89.4% | 62.1 min | 370.0 km |
-| city-60o-10d-s6 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 82.8% | 158.6 min | 363.0 km |
-| city-60o-10d-s6 | spread 0.2, incidents 0.05 | arrival | 60.0 | 87.2% | 95.7 min | 355.4 km |
-| city-60o-10d-s6 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 92.8% | 44.0 min | 349.6 km |
-| city-60o-10d-s7 | none | insert | 60.0 | 100.0% | 0.0 min | 461.1 km |
-| city-60o-10d-s7 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 394.2 km |
-| city-60o-10d-s7 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 381.0 km |
-| city-60o-10d-s7 | none | arrival | 60.0 | 100.0% | 0.0 min | 370.8 km |
-| city-60o-10d-s7 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 376.0 km |
-| city-60o-10d-s7 | spread 0.2, incidents 0.05 | insert | 60.0 | 86.7% | 130.1 min | 470.6 km |
-| city-60o-10d-s7 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 84.4% | 108.8 min | 382.3 km |
-| city-60o-10d-s7 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 88.9% | 122.2 min | 383.1 km |
-| city-60o-10d-s7 | spread 0.2, incidents 0.05 | arrival | 60.0 | 82.8% | 140.3 min | 372.0 km |
-| city-60o-10d-s7 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 82.2% | 135.9 min | 373.5 km |
-| city-60o-10d-s8 | none | insert | 60.0 | 100.0% | 0.0 min | 434.5 km |
-| city-60o-10d-s8 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 388.1 km |
-| city-60o-10d-s8 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 371.3 km |
-| city-60o-10d-s8 | none | arrival | 60.0 | 100.0% | 0.0 min | 373.6 km |
-| city-60o-10d-s8 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 367.0 km |
-| city-60o-10d-s8 | spread 0.2, incidents 0.05 | insert | 60.0 | 70.0% | 513.9 min | 435.1 km |
-| city-60o-10d-s8 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 81.7% | 194.3 min | 381.6 km |
-| city-60o-10d-s8 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 88.9% | 59.7 min | 372.4 km |
-| city-60o-10d-s8 | spread 0.2, incidents 0.05 | arrival | 60.0 | 83.9% | 258.6 min | 373.8 km |
-| city-60o-10d-s8 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 74.4% | 417.8 min | 366.4 km |
-| city-60o-10d-s9 | none | insert | 60.0 | 100.0% | 0.0 min | 454.5 km |
-| city-60o-10d-s9 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 384.0 km |
-| city-60o-10d-s9 | none | periodic:10m | 59.7 | 100.0% | 0.0 min | 366.1 km |
-| city-60o-10d-s9 | none | arrival | 60.0 | 100.0% | 0.0 min | 367.1 km |
-| city-60o-10d-s9 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 357.3 km |
-| city-60o-10d-s9 | spread 0.2, incidents 0.05 | insert | 60.0 | 74.4% | 325.1 min | 455.7 km |
-| city-60o-10d-s9 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 83.9% | 146.7 min | 377.7 km |
-| city-60o-10d-s9 | spread 0.2, incidents 0.05 | periodic:10m | 59.7 | 84.9% | 160.7 min | 367.6 km |
-| city-60o-10d-s9 | spread 0.2, incidents 0.05 | arrival | 60.0 | 81.7% | 257.5 min | 366.9 km |
-| city-60o-10d-s9 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 82.2% | 170.1 min | 359.3 km |
+| city-60o-10d-s3 | none | arrival | 60.0 | 100.0% | 0.0 min | 348.7 km |
+| city-60o-10d-s3 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 345.6 km |
+| city-60o-10d-s3 | spread 0.2, incidents 0.05 | insert | 60.0 | 76.7% | 288.5 min | 441.6 km |
+| city-60o-10d-s3 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 85.6% | 82.1 min | 364.7 km |
+| city-60o-10d-s3 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 78.3% | 221.4 min | 352.8 km |
+| city-60o-10d-s3 | spread 0.2, incidents 0.05 | arrival | 60.0 | 77.8% | 180.9 min | 353.4 km |
+| city-60o-10d-s3 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 72.8% | 286.5 min | 365.3 km |
+| city-60o-10d-s4 | none | insert | 60.0 | 100.0% | 0.0 min | 493.8 km |
+| city-60o-10d-s4 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 432.2 km |
+| city-60o-10d-s4 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 431.1 km |
+| city-60o-10d-s4 | none | arrival | 60.0 | 100.0% | 0.0 min | 404.0 km |
+| city-60o-10d-s4 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 406.0 km |
+| city-60o-10d-s4 | spread 0.2, incidents 0.05 | insert | 60.0 | 85.0% | 194.3 min | 510.6 km |
+| city-60o-10d-s4 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 87.2% | 92.7 min | 443.5 km |
+| city-60o-10d-s4 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 82.8% | 119.0 min | 421.0 km |
+| city-60o-10d-s4 | spread 0.2, incidents 0.05 | arrival | 60.0 | 92.8% | 31.0 min | 412.0 km |
+| city-60o-10d-s4 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 89.4% | 57.1 min | 401.5 km |
+| city-60o-10d-s5 | none | insert | 60.0 | 100.0% | 0.0 min | 441.2 km |
+| city-60o-10d-s5 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 388.2 km |
+| city-60o-10d-s5 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 358.1 km |
+| city-60o-10d-s5 | none | arrival | 60.0 | 100.0% | 0.0 min | 359.7 km |
+| city-60o-10d-s5 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 354.8 km |
+| city-60o-10d-s5 | spread 0.2, incidents 0.05 | insert | 60.0 | 84.4% | 132.8 min | 438.1 km |
+| city-60o-10d-s5 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 81.7% | 171.8 min | 375.1 km |
+| city-60o-10d-s5 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 75.6% | 229.3 min | 356.9 km |
+| city-60o-10d-s5 | spread 0.2, incidents 0.05 | arrival | 60.0 | 83.3% | 215.1 min | 350.0 km |
+| city-60o-10d-s5 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 81.1% | 103.3 min | 352.6 km |
+| city-60o-10d-s6 | none | insert | 60.0 | 100.0% | 0.0 min | 458.5 km |
+| city-60o-10d-s6 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 374.2 km |
+| city-60o-10d-s6 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 365.0 km |
+| city-60o-10d-s6 | none | arrival | 60.0 | 100.0% | 0.0 min | 350.3 km |
+| city-60o-10d-s6 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 347.3 km |
+| city-60o-10d-s6 | spread 0.2, incidents 0.05 | insert | 60.0 | 75.0% | 488.7 min | 465.0 km |
+| city-60o-10d-s6 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 86.7% | 125.8 min | 359.1 km |
+| city-60o-10d-s6 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 86.7% | 135.9 min | 360.0 km |
+| city-60o-10d-s6 | spread 0.2, incidents 0.05 | arrival | 60.0 | 86.1% | 107.4 min | 346.3 km |
+| city-60o-10d-s6 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 84.4% | 188.9 min | 352.1 km |
+| city-60o-10d-s7 | none | insert | 60.0 | 100.0% | 0.0 min | 489.8 km |
+| city-60o-10d-s7 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 394.3 km |
+| city-60o-10d-s7 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 375.8 km |
+| city-60o-10d-s7 | none | arrival | 60.0 | 100.0% | 0.0 min | 365.2 km |
+| city-60o-10d-s7 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 361.6 km |
+| city-60o-10d-s7 | spread 0.2, incidents 0.05 | insert | 60.0 | 90.0% | 91.0 min | 480.0 km |
+| city-60o-10d-s7 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 87.8% | 87.3 min | 385.0 km |
+| city-60o-10d-s7 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 81.7% | 168.8 min | 376.9 km |
+| city-60o-10d-s7 | spread 0.2, incidents 0.05 | arrival | 60.0 | 88.9% | 94.7 min | 369.5 km |
+| city-60o-10d-s7 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 88.9% | 84.1 min | 367.1 km |
+| city-60o-10d-s8 | none | insert | 60.0 | 100.0% | 0.0 min | 447.7 km |
+| city-60o-10d-s8 | none | periodic:30m | 60.0 | 100.0% | 0.0 min | 387.0 km |
+| city-60o-10d-s8 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 372.4 km |
+| city-60o-10d-s8 | none | arrival | 60.0 | 100.0% | 0.0 min | 356.7 km |
+| city-60o-10d-s8 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 363.6 km |
+| city-60o-10d-s8 | spread 0.2, incidents 0.05 | insert | 60.0 | 64.4% | 435.6 min | 440.0 km |
+| city-60o-10d-s8 | spread 0.2, incidents 0.05 | periodic:30m | 60.0 | 89.4% | 76.4 min | 383.7 km |
+| city-60o-10d-s8 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 84.4% | 109.1 min | 365.5 km |
+| city-60o-10d-s8 | spread 0.2, incidents 0.05 | arrival | 60.0 | 83.9% | 164.4 min | 356.2 km |
+| city-60o-10d-s8 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 84.4% | 132.8 min | 357.0 km |
+| city-60o-10d-s9 | none | insert | 59.7 | 100.0% | 0.0 min | 421.9 km |
+| city-60o-10d-s9 | none | periodic:30m | 59.7 | 100.0% | 0.0 min | 370.6 km |
+| city-60o-10d-s9 | none | periodic:10m | 60.0 | 100.0% | 0.0 min | 365.8 km |
+| city-60o-10d-s9 | none | arrival | 60.0 | 100.0% | 0.0 min | 353.3 km |
+| city-60o-10d-s9 | none | periodic:10m,arrival | 60.0 | 100.0% | 0.0 min | 354.9 km |
+| city-60o-10d-s9 | spread 0.2, incidents 0.05 | insert | 59.7 | 79.9% | 174.9 min | 421.1 km |
+| city-60o-10d-s9 | spread 0.2, incidents 0.05 | periodic:30m | 59.7 | 74.3% | 261.3 min | 371.5 km |
+| city-60o-10d-s9 | spread 0.2, incidents 0.05 | periodic:10m | 60.0 | 83.9% | 95.0 min | 353.3 km |
+| city-60o-10d-s9 | spread 0.2, incidents 0.05 | arrival | 60.0 | 79.4% | 158.6 min | 355.9 km |
+| city-60o-10d-s9 | spread 0.2, incidents 0.05 | periodic:10m,arrival | 60.0 | 72.2% | 319.7 min | 351.4 km |

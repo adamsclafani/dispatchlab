@@ -12,7 +12,7 @@ import numpy as np
 
 from dispatchlab.instance import Instance
 from dispatchlab.matrix import TravelMatrix
-from dispatchlab.models import AnyLocation, Break, Problem, TimeWindow
+from dispatchlab.models import AnyLocation, Break, BreakPolicy, Problem, TimeWindow
 
 
 class LineProvider:
@@ -70,21 +70,26 @@ def problem(
     orders: Sequence[dict[str, Any]],
     drivers: Sequence[dict[str, Any]] | None = None,
     capacity: tuple[float, float] = (100.0, 10.0),
+    break_policy: BreakPolicy | None = None,
 ) -> Problem:
     drivers = list(drivers) if drivers is not None else [driver("d1")]
     vehicles = [
         {"id": d["vehicle_id"], "capacity": {"weight_kg": capacity[0], "volume_m3": capacity[1]}}
         for d in drivers
     ]
-    return Problem.model_validate({"orders": orders, "vehicles": vehicles, "drivers": drivers})
+    data: dict[str, Any] = {"orders": orders, "vehicles": vehicles, "drivers": drivers}
+    if break_policy is not None:
+        data["break_policy"] = break_policy
+    return Problem.model_validate(data)
 
 
 def line_instance(
     orders: Sequence[dict[str, Any]],
     drivers: Sequence[dict[str, Any]] | None = None,
     capacity: tuple[float, float] = (100.0, 10.0),
+    break_policy: BreakPolicy | None = None,
 ) -> Instance:
-    return Instance.build(problem(orders, drivers, capacity), LineProvider())
+    return Instance.build(problem(orders, drivers, capacity, break_policy), LineProvider())
 
 
 def with_unchecked_breaks(

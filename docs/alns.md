@@ -370,11 +370,15 @@ down. Each quantity is then off by less than 0.001 of its unit, which is safe bu
 reject a route that fits with less slack than that. Arc costs round to nearest; they
 only steer the search, and the reported distance is recomputed in double precision.
 
-Every OR-Tools solution is re-simulated with dispatchlab's scheduler. Without breaks
-the two models agree. With breaks they do not: OR-Tools may start a break anywhere in
-its window, while dispatchlab takes it as soon as the window opens
-([conventions](conventions.md)). Such a route drops the order at its first violation
-until it passes, and dropped orders are put back by cheapest insertion.
+Every OR-Tools solution is re-simulated with dispatchlab's scheduler. Without breaks,
+or under the flexible break policy (the default since #16), the two models agree:
+OR-Tools also lets a break start anywhere on a leg, and leaves one until after the
+route only while its window is still open. Under the earliest-break policy they do not
+([conventions](conventions.md#break-policies)): there OR-Tools routes may break later
+than dispatchlab allows. A route that fails the check drops the order at its first
+violation until it passes, and dropped orders are put back by cheapest insertion. On
+the city instances that happened to 3 to 9 of the 60 orders per instance under the
+earliest policy, and to none under the flexible one.
 
 ## Testing
 
@@ -439,20 +443,25 @@ Ryzen 7 5700U (8 cores). Full reports:
 
 | Solver | Vehicles | Unassigned | Distance vs greedy |
 | --- | ---: | ---: | ---: |
-| greedy | 55 | 1 | - |
-| ls | 54 | 1 | -15.5% |
-| alns | 49 | 1 | -26.4% |
-| alns-vehicles | 40.7 | 1 | -23.9% |
-| ortools | 54 | 1 | -16.4% |
-| ortools-vehicles | 52 | 1 | -14.1% |
+| greedy | 51 | 1 | - |
+| ls | 53 | 1 | -18.2% |
+| alns | 48 | 1 | -28.6% |
+| alns-vehicles | 39.3 | 1 | -26.3% |
+| ortools | 48 | 1 | -24.9% |
+| ortools-vehicles | 41 | 1 | -21.9% |
 
-One order of instance s10 fits no route for any solver. On city instances
-`alns-vehicles` saves 8.3 vehicles over `alns` at some cost in distance (23.9% below
-greedy instead of 26.4%), since drivers have room to spare. Before the fleet stage it
-used 41 vehicles at 25.7% below greedy: the stage saves one vehicle on one seed of s8
-and leaves less time to shorten the routes. The OR-Tools numbers are biased against it:
-with breaks the two models disagree (see above), and 3 to 9 of the 60 orders per
-instance failed dispatchlab's check and had to be reinserted by cheapest insertion.
+Breaks are placed flexibly, the default since #16. One order of instance s10 fits no
+route for any solver. On city instances `alns-vehicles` saves 8.7 vehicles over `alns`
+at some cost in distance (26.3% below greedy instead of 28.6%), since drivers have room
+to spare. `ortools-vehicles` needs 1.7 vehicles more than `alns-vehicles`, and its
+routes are longer.
+
+With the earliest-break policy (before #16) the same runs gave `alns` 49 vehicles at
+26.4% below greedy, `alns-vehicles` 40.7 at 23.9%, `ortools` 54 at 16.4% and
+`ortools-vehicles` 52 at 14.1%. Flexible placement fits more into each route, and it
+removed a bias against OR-Tools: under the earliest policy the two models disagreed,
+and 3 to 9 of the 60 orders per instance failed dispatchlab's check and had to be
+reinserted by cheapest insertion. Under the flexible policy none do.
 
 ## Where ALNS is weaker
 
