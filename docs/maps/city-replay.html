@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html>
+<head>
+    
+    <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Leaflet.awesome-markers/2.0.2/leaflet.awesome-markers.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.2/dist/css/bootstrap.min.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.2.0/css/all.min.css"/>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/Leaflet.awesome-markers/2.0.2/leaflet.awesome-markers.css"/>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/python-visualization/folium/folium/templates/leaflet.awesome.rotate.min.css"/>
+    
+            <meta name="viewport" content="width=device-width,
+                initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+            <style>
+                #map_405bf384a3a5eed97f1ce49a323c2dc2 {
+                    position: relative;
+                    width: 100.0vw;
+                    height: 100.0vh;
+
+                    left: 0.0%;
+                    top: 0.0%;
+                }
+                .leaflet-container { font-size: 1rem; }
+            </style>
+
+            <style>html, body {
+                width: 100%;
+                height: 100%;
+                margin: 0;
+                padding: 0;
+            }
+            </style>
+
+            <style>/*
+ * Glyphicons Halflings -- the icon font used by folium's default Awesome Markers
+ * (Icon(prefix="glyphicon")). Extracted from Bootstrap 3's glyphicon rules only.
+ *
+ * folium previously loaded netdna's bootstrap-glyphicons.css, which despite its
+ * name ships a full Bootstrap-3 base stylesheet (normalize reset + global `body`
+ * rules) that leaked onto the host page (GH-1820). This file provides just the
+ * @font-face and .glyphicon/.glyphicon-* rules needed for the markers, with no
+ * page-wide side effects. Font files are served from jsDelivr.
+ */
+@font-face{font-family:'Glyphicons Halflings';src:url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.eot');src:url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.eot?#iefix') format('embedded-opentype'),url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.woff') format('woff'),url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.ttf') format('truetype'),url('https://cdn.jsdelivr.net/npm/bootstrap@3.3.7/fonts/glyphicons-halflings-regular.svg#glyphicons-halflingsregular') format('svg');}.glyphicon{position:relative;top:1px;display:inline-block;font-family:'Glyphicons Halflings';font-style:normal;font-weight:normal;line-height:1;-webkit-font-smoothing:antialiased;}
+.glyphicon-asterisk:before{content:"\2a";}
+.glyphicon-plus:before{content:"\2b";}
+.glyphicon-euro:before{content:"\20ac";}
+.glyphicon-minus:before{content:"\2212";}
+.glyphicon-cloud:before{content:"\2601";}
+.glyphicon-envelope:before{content:"\2709";}
+.glyphicon-pencil:before{content:"\270f";}
+.glyphicon-glass:before{content:"\e001";}
+.glyphicon-music:before{content:"\e002";}
+.glyphicon-search:before{content:"\e003";}
+.glyphicon-heart:before{content:"\e005";}
+.glyphicon-star:before{content:"\e006";}
+.glyphicon-star-empty:before{content:"\e007";}
+.glyphicon-user:before{content:"\e008";}
+.glyphicon-film:before{content:"\e009";}
+.glyphicon-th-large:before{content:"\e010";}
+.glyphicon-th:before{content:"\e011";}
+.glyphicon-th-list:before{content:"\e012";}
+.glyphicon-ok:before{content:"\e013";}
+.glyphicon-remove:before{content:"\e014";}
+.glyphicon-zoom-in:before{content:"\e015";}
+.glyphicon-zoom-out:before{content:"\e016";}
+.glyphicon-off:before{content:"\e017";}
+.glyphicon-signal:before{content:"\e018";}
+.glyphicon-cog:before{content:"\e019";}
+.glyphicon-trash:before{content:"\e020";}
+.glyphicon-home:before{content:"\e021";}
+.glyphicon-file:before{content:"\e022";}
+.glyphicon-time:before{content:"\e023";}
+.glyphicon-road:before{content:"\e024";}
+.glyphicon-download-alt:before{content:"\e025";}
+.glyphicon-download:before{content:"\e026";}
+.glyphicon-upload:before{content:"\e027";}
+.glyphicon-inbox:before{content:"\e028";}
+.glyphicon-play-circle:before{content:"\e029";}
+.glyphicon-repeat:before{content:"\e030";}
+.glyphicon-refresh:before{content:"\e031";}
+.glyphicon-list-alt:before{content:"\e032";}
+.glyphicon-flag:before{content:"\e034";}
+.glyphicon-headphones:before{content:"\e035";}
+.glyphicon-volume-off:before{content:"\e036";}
+.glyphicon-volume-down:before{content:"\e037";}
+.glyphicon-volume-up:before{content:"\e038";}
+.glyphicon-qrcode:before{content:"\e039";}
+.glyphicon-barcode:before{content:"\e040";}
+.glyphicon-tag:before{content:"\e041";}
+.glyphicon-tags:before{content:"\e042";}
+.glyphicon-book:before{content:"\e043";}
+.glyphicon-print:before{content:"\e045";}
+.glyphicon-font:before{content:"\e047";}
+.glyphicon-bold:before{content:"\e048";}
+.glyphicon-italic:before{content:"\e049";}
+.glyphicon-text-height:before{content:"\e050";}
+.glyphicon-text-width:before{content:"\e051";}
+.glyphicon-align-left:before{content:"\e052";}
+.glyphicon-align-center:before{content:"\e053";}
+.glyphicon-align-right:before{content:"\e054";}
+.glyphicon-align-justify:before{content:"\e055";}
+.glyphicon-list:before{content:"\e056";}
+.glyphicon-indent-left:before{content:"\e057";}
+.glyphicon-indent-right:before{content:"\e058";}
+.glyphicon-facetime-video:before{content:"\e059";}
+.glyphicon-picture:before{content:"\e060";}
+.glyphicon-map-marker:before{content:"\e062";}
+.glyphicon-adjust:before{content:"\e063";}
+.glyphicon-tint:before{content:"\e064";}
+.glyphicon-edit:before{content:"\e065";}
+.glyphicon-share:before{content:"\e066";}
+.glyphicon-check:before{content:"\e067";}
+.glyphicon-move:before{content:"\e068";}
+.glyphicon-step-backward:before{content:"\e069";}
+.glyphicon-fast-backward:before{content:"\e070";}
+.glyphicon-backward:before{content:"\e071";}
+.glyphicon-play:before{content:"\e072";}
+.glyphicon-pause:before{content:"\e073";}
+.glyphicon-stop:before{content:"\e074";}
+.glyphicon-forward:before{content:"\e075";}
+.glyphicon-fast-forward:before{content:"\e076";}
+.glyphicon-step-forward:before{content:"\e077";}
+.glyphicon-eject:before{content:"\e078";}
+.glyphicon-chevron-left:before{content:"\e079";}
+.glyphicon-chevron-right:before{content:"\e080";}
+.glyphicon-plus-sign:before{content:"\e081";}
+.glyphicon-minus-sign:before{content:"\e082";}
+.glyphicon-remove-sign:before{content:"\e083";}
+.glyphicon-ok-sign:before{content:"\e084";}
+.glyphicon-question-sign:before{content:"\e085";}
+.glyphicon-info-sign:before{content:"\e086";}
+.glyphicon-screenshot:before{content:"\e087";}
+.glyphicon-remove-circle:before{content:"\e088";}
+.glyphicon-ok-circle:before{content:"\e089";}
+.glyphicon-ban-circle:before{content:"\e090";}
+.glyphicon-arrow-left:before{content:"\e091";}
+.glyphicon-arrow-right:before{content:"\e092";}
+.glyphicon-arrow-up:before{content:"\e093";}
+.glyphicon-arrow-down:before{content:"\e094";}
+.glyphicon-share-alt:before{content:"\e095";}
+.glyphicon-resize-full:before{content:"\e096";}
+.glyphicon-resize-small:before{content:"\e097";}
+.glyphicon-exclamation-sign:before{content:"\e101";}
+.glyphicon-gift:before{content:"\e102";}
+.glyphicon-leaf:before{content:"\e103";}
+.glyphicon-eye-open:before{content:"\e105";}
+.glyphicon-eye-close:before{content:"\e106";}
+.glyphicon-warning-sign:before{content:"\e107";}
+.glyphicon-plane:before{content:"\e108";}
+.glyphicon-random:before{content:"\e110";}
+.glyphicon-comment:before{content:"\e111";}
+.glyphicon-magnet:before{content:"\e112";}
+.glyphicon-chevron-up:before{content:"\e113";}
+.glyphicon-chevron-down:before{content:"\e114";}
+.glyphicon-retweet:before{content:"\e115";}
+.glyphicon-shopping-cart:before{content:"\e116";}
+.glyphicon-folder-close:before{content:"\e117";}
+.glyphicon-folder-open:before{content:"\e118";}
+.glyphicon-resize-vertical:before{content:"\e119";}
+.glyphicon-resize-horizontal:before{content:"\e120";}
+.glyphicon-hdd:before{content:"\e121";}
+.glyphicon-bullhorn:before{content:"\e122";}
+.glyphicon-certificate:before{content:"\e124";}
+.glyphicon-thumbs-up:before{content:"\e125";}
+.glyphicon-thumbs-down:before{content:"\e126";}
+.glyphicon-hand-right:before{content:"\e127";}
+.glyphicon-hand-left:before{content:"\e128";}
+.glyphicon-hand-up:before{content:"\e129";}
+.glyphicon-hand-down:before{content:"\e130";}
+.glyphicon-circle-arrow-right:before{content:"\e131";}
+.glyphicon-circle-arrow-left:before{content:"\e132";}
+.glyphicon-circle-arrow-up:before{content:"\e133";}
+.glyphicon-circle-arrow-down:before{content:"\e134";}
+.glyphicon-globe:before{content:"\e135";}
+.glyphicon-tasks:before{content:"\e137";}
+.glyphicon-filter:before{content:"\e138";}
+.glyphicon-fullscreen:before{content:"\e140";}
+.glyphicon-dashboard:before{content:"\e141";}
+.glyphicon-heart-empty:before{content:"\e143";}
+.glyphicon-link:before{content:"\e144";}
+.glyphicon-phone:before{content:"\e145";}
+.glyphicon-usd:before{content:"\e148";}
+.glyphicon-gbp:before{content:"\e149";}
+.glyphicon-sort:before{content:"\e150";}
+.glyphicon-sort-by-alphabet:before{content:"\e151";}
+.glyphicon-sort-by-alphabet-alt:before{content:"\e152";}
+.glyphicon-sort-by-order:before{content:"\e153";}
+.glyphicon-sort-by-order-alt:before{content:"\e154";}
+.glyphicon-sort-by-attributes:before{content:"\e155";}
+.glyphicon-sort-by-attributes-alt:before{content:"\e156";}
+.glyphicon-unchecked:before{content:"\e157";}
+.glyphicon-expand:before{content:"\e158";}
+.glyphicon-collapse-down:before{content:"\e159";}
+.glyphicon-collapse-up:before{content:"\e160";}
+.glyphicon-log-in:before{content:"\e161";}
+.glyphicon-flash:before{content:"\e162";}
+.glyphicon-log-out:before{content:"\e163";}
+.glyphicon-new-window:before{content:"\e164";}
+.glyphicon-record:before{content:"\e165";}
+.glyphicon-save:before{content:"\e166";}
+.glyphicon-open:before{content:"\e167";}
+.glyphicon-saved:before{content:"\e168";}
+.glyphicon-import:before{content:"\e169";}
+.glyphicon-export:before{content:"\e170";}
+.glyphicon-send:before{content:"\e171";}
+.glyphicon-floppy-disk:before{content:"\e172";}
+.glyphicon-floppy-saved:before{content:"\e173";}
+.glyphicon-floppy-remove:before{content:"\e174";}
+.glyphicon-floppy-save:before{content:"\e175";}
+.glyphicon-floppy-open:before{content:"\e176";}
+.glyphicon-credit-card:before{content:"\e177";}
+.glyphicon-transfer:before{content:"\e178";}
+.glyphicon-cutlery:before{content:"\e179";}
+.glyphicon-header:before{content:"\e180";}
+.glyphicon-compressed:before{content:"\e181";}
+.glyphicon-earphone:before{content:"\e182";}
+.glyphicon-phone-alt:before{content:"\e183";}
+.glyphicon-tower:before{content:"\e184";}
+.glyphicon-stats:before{content:"\e185";}
+.glyphicon-sd-video:before{content:"\e186";}
+.glyphicon-hd-video:before{content:"\e187";}
+.glyphicon-subtitles:before{content:"\e188";}
+.glyphicon-sound-stereo:before{content:"\e189";}
+.glyphicon-sound-dolby:before{content:"\e190";}
+.glyphicon-sound-5-1:before{content:"\e191";}
+.glyphicon-sound-6-1:before{content:"\e192";}
+.glyphicon-sound-7-1:before{content:"\e193";}
+.glyphicon-copyright-mark:before{content:"\e194";}
+.glyphicon-registration-mark:before{content:"\e195";}
+.glyphicon-cloud-download:before{content:"\e197";}
+.glyphicon-cloud-upload:before{content:"\e198";}
+.glyphicon-tree-conifer:before{content:"\e199";}
+.glyphicon-tree-deciduous:before{content:"\e200";}
+.glyphicon-briefcase:before{content:"\1f4bc";}
+.glyphicon-calendar:before{content:"\1f4c5";}
+.glyphicon-pushpin:before{content:"\1f4cc";}
+.glyphicon-paperclip:before{content:"\1f4ce";}
+.glyphicon-camera:before{content:"\1f4f7";}
+.glyphicon-lock:before{content:"\1f512";}
+.glyphicon-bell:before{content:"\1f514";}
+.glyphicon-bookmark:before{content:"\1f516";}
+.glyphicon-fire:before{content:"\1f525";}
+.glyphicon-wrench:before{content:"\1f527";}
+</style>
+
+            <script>
+                L_NO_TOUCH = false;
+                L_DISABLE_3D = false;
+            </script>
+
+        
+    
+            <style>/* Replay map controls; see replay.js. */
+.dl-box {
+  position: fixed;
+  z-index: 1000;
+  background: white;
+  border-radius: 6px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  font: 13px/1.5 sans-serif;
+}
+.dl-bar {
+  left: 10px;
+  right: 10px;
+  bottom: 56px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+}
+.dl-bar input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+.dl-bar button {
+  min-width: 34px;
+  font: 13px/1.4 sans-serif;
+  cursor: pointer;
+}
+.dl-time {
+  min-width: 4.5em;
+  text-align: right;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.dl-panel {
+  top: 10px;
+  left: 56px;
+  width: 300px;
+  max-height: calc(100% - 130px);
+  overflow: auto;
+  padding: 8px 12px;
+}
+.dl-panel h2 {
+  margin: 0;
+  font-size: 14px;
+}
+.dl-clock {
+  font-size: 20px;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+.dl-muted {
+  color: #555;
+}
+.dl-heading {
+  margin-top: 6px;
+  font-weight: bold;
+}
+.dl-drivers {
+  list-style: none;
+  margin: 2px 0;
+  padding: 0;
+}
+.dl-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+.dl-icon {
+  background: none;
+  border: none;
+}
+.dl-driver {
+  display: inline-block;
+  transform: translate(-50%, -50%);
+  padding: 3px 5px;
+  border: 2px solid white;
+  border-radius: 4px;
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+  color: white;
+  font: bold 11px/1 sans-serif;
+  white-space: nowrap;
+}
+.dl-driver.dl-on-break {
+  border: 2px dashed #111;
+}
+.dl-depot {
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border: 2px solid white;
+  box-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
+}
+</style>
+        
+</head>
+<body>
+    
+    
+            <div class="folium-map" id="map_405bf384a3a5eed97f1ce49a323c2dc2" ></div>
+        
+</body>
+<script>
+    
+    
+            var map_405bf384a3a5eed97f1ce49a323c2dc2 = L.map(
+                "map_405bf384a3a5eed97f1ce49a323c2dc2",
+                {
+                    center: [0.0, 0.0],
+                    crs: L.CRS.EPSG3857,
+                    ...{
+  "zoom": 1,
+  "zoomControl": true,
+  "preferCanvas": false,
+}
+
+                }
+            );
+            L.control.scale().addTo(map_405bf384a3a5eed97f1ce49a323c2dc2);
+
+            
+
+        
+    
+            var tile_layer_a7fe681e76f61a641660da6fb8f96880 = L.tileLayer(
+                "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
+                {
+  "minZoom": 0,
+  "maxZoom": 19,
+  "maxNativeZoom": 19,
+  "noWrap": false,
+  "attribution": "\u0026copy; \u003ca href=\"https://www.openstreetmap.org/copyright\"\u003eOpenStreetMap\u003c/a\u003e contributors, Tiles style by \u003ca href=\"https://www.hotosm.org/\" target=\"_blank\"\u003eHumanitarian OpenStreetMap Team\u003c/a\u003e hosted by \u003ca href=\"https://openstreetmap.fr/\" target=\"_blank\"\u003eOpenStreetMap France\u003c/a\u003e",
+  "subdomains": "abc",
+  "detectRetina": false,
+  "tms": false,
+  "opacity": 1,
+}
+
+            );
+        
+    
+            tile_layer_a7fe681e76f61a641660da6fb8f96880.addTo(map_405bf384a3a5eed97f1ce49a323c2dc2);
+        
+    
+            map_405bf384a3a5eed97f1ce49a323c2dc2.fitBounds(
+                [[52.316122, 4.818347], [52.41127, 4.990804]],
+                {"padding": [30, 30]}
+            );
+        
+    
+            // Replay of a simulated day on a Leaflet map, driven by a time slider.
+// dispatchlab.viz.replay passes the map and the day (see _payload there):
+//   places[p] = [lat, lon]; labels[p]; stops: pickups and deliveries first, then depots
+//   drivers[k].frames = [[t, lat, lon, status, place], ...]: straight lines in between
+//   drivers[k].plans = [[t, [place, ...]], ...]: stops planned after the committed one
+//   stops[p] = [[t, status, driver], ...]; decisions; events = [[t, kind], ...]
+// Text from the data only ever goes in through textContent. Open the page with #t=<seconds>
+// to start at that time.
+function dispatchlabReplay(map, data) {
+  "use strict";
+  const nStops = data.stops.length;
+  const REFUSED = new Set(["rejected", "missed"]);
+
+  // --- helpers ------------------------------------------------------------------
+
+  function clock(t) {
+    if (data.planar) return t.toFixed(1);
+    const minutes = Math.floor(t / 60);
+    const pad = (n) => String(n).padStart(2, "0");
+    return pad(Math.floor(minutes / 60)) + ":" + pad(minutes % 60);
+  }
+
+  // Index of the last item with time <= t, or -1.
+  function lastAt(items, t, time) {
+    let lo = 0;
+    let hi = items.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (time(items[mid]) <= t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo - 1;
+  }
+  const head = (item) => item[0];
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function same(a, b) {
+    return a[0] === b[0] && a[1] === b[1];
+  }
+
+  function placeName(driver, place) {
+    if (place < nStops) return data.labels[place];
+    return place === driver.start ? "its start depot" : "its end depot";
+  }
+
+  // --- layers -------------------------------------------------------------------
+
+  const layers = {
+    orders: L.layerGroup().addTo(map),
+    plans: L.layerGroup().addTo(map),
+    driven: L.layerGroup().addTo(map),
+    drivers: L.layerGroup().addTo(map),
+  };
+  L.control
+    .layers(
+      null,
+      {
+        Drivers: layers.drivers,
+        "Driven so far": layers.driven,
+        Plans: layers.plans,
+        Orders: layers.orders,
+      },
+      { collapsed: false },
+    )
+    .addTo(map);
+
+  data.drivers.forEach((d) => {
+    [d.start, d.end].forEach((p, i) => {
+      if (i === 1 && same(data.places[d.start], data.places[d.end])) return;
+      const box = el("div", "dl-depot");
+      box.style.background = d.color;
+      L.marker(data.places[p], { icon: L.divIcon({ className: "dl-icon", html: box, iconSize: null }) })
+        .bindTooltip(el("span", "", data.labels[p]))
+        .addTo(map);
+    });
+  });
+
+  const stops = data.stops.map((states, p) => {
+    const tip = el("span");
+    const marker = L.circleMarker(data.places[p], { radius: 6, weight: 2 }).bindTooltip(tip);
+    return { states, marker, tip, shown: -1, pickup: p % 2 === 0 };
+  });
+
+  const drivers = data.drivers.map((d) => {
+    const box = el("div", "dl-driver", d.id);
+    box.style.background = d.color;
+    const tip = el("span");
+    const icon = L.divIcon({ className: "dl-icon", html: box, iconSize: null });
+    const marker = L.marker(data.places[d.start], { icon, zIndexOffset: 1000 })
+      .bindTooltip(tip)
+      .addTo(layers.drivers);
+    const trail = L.polyline([], { color: d.color, weight: 3, opacity: 0.6 }).addTo(layers.driven);
+    const ahead = L.polyline([], { color: d.color, weight: 3, opacity: 0.9, dashArray: "6 6" });
+    ahead.addTo(layers.plans);
+    return { d, box, tip, marker, trail, ahead };
+  });
+
+  // --- controls -----------------------------------------------------------------
+
+  const panel = el("div", "dl-box dl-panel");
+  const clockLine = el("div", "dl-clock");
+  const decisionLine = el("div");
+  const countsLine = el("div", "dl-muted");
+  const driverList = el("ul", "dl-drivers");
+  panel.append(
+    el("h2", "", data.name),
+    clockLine,
+    el("div", "dl-heading", "Last decision"),
+    decisionLine,
+    el("div", "dl-heading", "Orders"),
+    countsLine,
+    el("div", "dl-heading", "Drivers"),
+    driverList,
+    el(
+      "div",
+      "dl-muted",
+      "Filled: pickup \u00b7 outlined: delivery \u00b7 large: next stop \u00b7 small: " +
+        "served \u00b7 gray: not planned yet \u00b7 red dashed: rejected or missed. " +
+        "Solid lines: driven; dashed: planned.",
+    ),
+  );
+  const driverLines = drivers.map((v) => {
+    const swatch = el("span", "dl-swatch");
+    swatch.style.background = v.d.color;
+    const text = el("span");
+    const item = el("li");
+    item.append(swatch, el("b", "", v.d.id + ": "), text);
+    driverList.append(item);
+    return text;
+  });
+
+  const bar = el("div", "dl-box dl-bar");
+  const prev = el("button", "", "\u23ee");
+  prev.title = "Previous decision";
+  const play = el("button", "", "\u25b6");
+  play.title = "Play";
+  const next = el("button", "", "\u23ed");
+  next.title = "Next decision";
+  const speed = el("select");
+  [
+    ["20", "day in 20 s"],
+    ["60", "day in 1 min"],
+    ["180", "day in 3 min"],
+    ["600", "day in 10 min"],
+  ].forEach(([value, text]) => {
+    const option = el("option", "", text);
+    option.value = value;
+    speed.append(option);
+  });
+  speed.value = "60";
+  const slider = el("input");
+  slider.type = "range";
+  slider.min = String(data.start);
+  slider.max = String(data.end);
+  slider.step = "any";
+  slider.value = String(data.start);
+  const ticks = el("datalist");
+  ticks.id = "dl-decisions";
+  const decisionTimes = [...new Set(data.decisions.map((x) => x.t))];
+  decisionTimes.forEach((t) => {
+    const option = el("option");
+    option.value = String(t);
+    ticks.append(option);
+  });
+  slider.setAttribute("list", ticks.id);
+  const timeLabel = el("span", "dl-time");
+  bar.append(prev, play, next, speed, slider, ticks, timeLabel);
+  document.body.append(panel, bar);
+
+  // --- drawing ------------------------------------------------------------------
+
+  function where(frames, t) {
+    const i = Math.max(0, lastAt(frames, t, head));
+    const f = frames[i];
+    let at = [f[1], f[2]];
+    const g = frames[i + 1];
+    if (g && g[0] > f[0] && t > f[0]) {
+      const s = Math.min(1, (t - f[0]) / (g[0] - f[0]));
+      at = [f[1] + (g[1] - f[1]) * s, f[2] + (g[2] - f[2]) * s];
+    }
+    return { i, at, status: f[3], place: f[4] };
+  }
+
+  function describe(d, pos) {
+    const place = placeName(d, pos.place);
+    switch (pos.status) {
+      case "idle":
+        return "idle at " + place;
+      case "driving":
+        return "driving to " + place;
+      case "waiting":
+        return "waiting at " + place;
+      case "serving":
+        return "serving " + place;
+      default:
+        if (same(pos.at, data.places[pos.place])) return "on a break at " + place;
+        return "on a break on the way to " + place;
+    }
+  }
+
+  function drawDriver(v, k, t) {
+    const d = v.d;
+    const pos = where(d.frames, t);
+    v.marker.setLatLng(pos.at);
+    v.box.classList.toggle("dl-on-break", pos.status === "break");
+    const text = describe(d, pos);
+    v.tip.textContent = d.id + ": " + text;
+    driverLines[k].textContent = text;
+
+    const trail = [];
+    for (let j = 0; j <= pos.i; j++) trail.push([d.frames[j][1], d.frames[j][2]]);
+    trail.push(pos.at);
+    v.trail.setLatLngs(trail);
+
+    const j = lastAt(d.plans, t, head);
+    const plan = j >= 0 ? d.plans[j][1] : [];
+    const ahead = [pos.at];
+    const visit = (p) => {
+      const point = data.places[p];
+      if (!same(point, ahead[ahead.length - 1])) ahead.push(point);
+    };
+    if (pos.status === "driving" || pos.status === "break") visit(pos.place);
+    plan.forEach(visit);
+    if (pos.status !== "idle" || plan.length > 0) visit(d.end);
+    v.ahead.setLatLngs(ahead.length > 1 ? ahead : []);
+  }
+
+  function stopText(state) {
+    const who = state[2] >= 0 ? data.drivers[state[2]].id : "";
+    switch (state[1]) {
+      case "open":
+        return "released, not planned yet";
+      case "planned":
+        return "planned for " + who;
+      case "next":
+        return "next stop of " + who;
+      case "done":
+        return "served by " + who;
+      default:
+        return state[1];
+    }
+  }
+
+  function drawStop(stop, p, t) {
+    const i = Math.max(0, lastAt(stop.states, t, head));
+    const state = stop.states[i];
+    if (i === stop.shown) return state[1];
+    stop.shown = i;
+    const status = state[1];
+    if (status === "hidden") {
+      layers.orders.removeLayer(stop.marker);
+      return status;
+    }
+    let color = data.colors.open;
+    if (REFUSED.has(status)) color = data.colors.refused;
+    else if (state[2] >= 0) color = data.drivers[state[2]].color;
+    const done = status === "done";
+    stop.marker.setStyle({
+      color,
+      fillColor: stop.pickup ? color : "#ffffff",
+      fillOpacity: done ? 0.4 : 0.9,
+      opacity: done ? 0.5 : 1,
+      weight: status === "next" ? 3 : 2,
+      dashArray: REFUSED.has(status) ? "3 3" : null,
+    });
+    stop.marker.setRadius(status === "next" ? 8 : done ? 4 : 6);
+    stop.tip.textContent = data.labels[p] + ": " + stopText(state);
+    layers.orders.addLayer(stop.marker);
+    return status;
+  }
+
+  function drawDecision(t) {
+    const i = lastAt(data.decisions, t, (x) => x.t);
+    if (i < 0) {
+      decisionLine.textContent = "none yet";
+      return;
+    }
+    const x = data.decisions[i];
+    const lines = [
+      clock(x.t) + " on " + (x.trigger || "decision") + (x.solver ? ", " + x.solver : "") +
+        " (" + (i + 1) + " of " + data.decisions.length + ")",
+    ];
+    const list = (orders) =>
+      orders.length > 8
+        ? orders.slice(0, 8).join(", ") + " and " + (orders.length - 8) + " more"
+        : orders.join(", ");
+    if (x.accepted.length) lines.push("Accepted " + list(x.accepted));
+    if (x.rejected.length) lines.push("Rejected " + list(x.rejected));
+    decisionLine.replaceChildren(...lines.map((line) => el("div", "", line)));
+  }
+
+  function draw(t) {
+    clockLine.textContent = clock(t);
+    timeLabel.textContent = clock(t);
+    drivers.forEach((v, k) => drawDriver(v, k, t));
+    let delivered = 0;
+    stops.forEach((stop, p) => {
+      if (drawStop(stop, p, t) === "done" && !stop.pickup) delivered += 1;
+    });
+    drawDecision(t);
+    const counts = { release: 0, accept: 0, reject: 0, missed: 0 };
+    const upto = lastAt(data.events, t, head);
+    for (let i = 0; i <= upto; i++) counts[data.events[i][1]] += 1;
+    countsLine.textContent =
+      counts.release + " released \u00b7 " + counts.accept + " accepted \u00b7 " +
+      delivered + " delivered \u00b7 " + counts.reject + " rejected \u00b7 " +
+      counts.missed + " missed";
+  }
+
+  // --- playing ------------------------------------------------------------------
+
+  let playing = false;
+  let lastFrame = 0;
+
+  function show(t) {
+    slider.value = String(t);
+    draw(t);
+  }
+
+  function step(now) {
+    if (!playing) return;
+    const seconds = (now - lastFrame) / 1000;
+    lastFrame = now;
+    let t = Number(slider.value) + (seconds * (data.end - data.start)) / Number(speed.value);
+    if (t >= data.end) {
+      t = data.end;
+      setPlaying(false);
+    }
+    show(t);
+    if (playing) requestAnimationFrame(step);
+  }
+
+  function setPlaying(on) {
+    playing = on;
+    play.textContent = on ? "\u23f8" : "\u25b6";
+    play.title = on ? "Pause" : "Play";
+    if (on) {
+      if (Number(slider.value) >= data.end) show(data.start);
+      lastFrame = performance.now();
+      requestAnimationFrame(step);
+    }
+  }
+
+  play.addEventListener("click", () => setPlaying(!playing));
+  slider.addEventListener("input", () => draw(Number(slider.value)));
+  next.addEventListener("click", () => {
+    const t = Number(slider.value);
+    const found = decisionTimes.find((x) => x > t + 1e-6);
+    show(found === undefined ? data.end : found);
+  });
+  prev.addEventListener("click", () => {
+    const t = Number(slider.value);
+    const earlier = decisionTimes.filter((x) => x < t - 1e-6);
+    show(earlier.length ? earlier[earlier.length - 1] : data.start);
+  });
+
+  // Open at a given time with #t=<seconds> in the address.
+  const asked = Number((/(?:^#|&)t=([-\d.]+)/.exec(location.hash) || [])[1]);
+  show(Number.isFinite(asked) ? Math.min(data.end, Math.max(data.start, asked)) : data.start);
+}
+
+            dispatchlabReplay(map_405bf384a3a5eed97f1ce49a323c2dc2, {"name":"city-24o-4d-s3","planar":false,"start":0.0,"end":27492.92,"colors":{"open":"#6b7280","refused":"#991b1b"},"places":[[52.388714,4.922418],[52.344353,4.876093],[52.389113,4.925885],[52.400014,4.851868],[52.32746,4.874764],[52.38892,4.832078],[52.38765,4.926127],[52.345254,4.861759],[52.359251,4.870768],[52.320967,4.923536],[52.316122,4.881555],[52.360605,4.864914],[52.381971,4.905577],[52.328319,4.913853],[52.376415,4.893406],[52.362802,4.878293],[52.389238,4.936114],[52.404947,4.87649],[52.37045,4.88893],[52.357593,4.939762],[52.377435,4.898861],[52.38426,4.982406],[52.344532,4.883204],[52.401989,4.898757],[52.367871,4.875202],[52.367985,4.990804],[52.387847,4.922835],[52.326125,4.919587],[52.391545,4.919323],[52.355725,4.984442],[52.375428,4.904903],[52.381635,4.850604],[52.390595,4.938682],[52.321904,4.898533],[52.350708,4.858265],[52.36403,4.985379],[52.366637,4.862444],[52.367986,4.819861],[52.367056,4.864092],[52.36086,4.818347],[52.379232,4.903174],[52.354451,4.831567],[52.363344,4.867281],[52.361143,4.932726],[52.379963,4.875975],[52.375232,4.972128],[52.370636,4.89088],[52.41127,4.883724],[52.3676,4.9041],[52.3676,4.9041],[52.3676,4.9041],[52.3676,4.9041],[52.3676,4.9041],[52.3676,4.9041],[52.3676,4.9041],[52.3676,4.9041]],"labels":["o001 pickup","o001 delivery","o002 pickup","o002 delivery","o003 pickup","o003 delivery","o004 pickup","o004 delivery","o005 pickup","o005 delivery","o006 pickup","o006 delivery","o007 pickup","o007 delivery","o008 pickup","o008 delivery","o009 pickup","o009 delivery","o010 pickup","o010 delivery","o011 pickup","o011 delivery","o012 pickup","o012 delivery","o013 pickup","o013 delivery","o014 pickup","o014 delivery","o015 pickup","o015 delivery","o016 pickup","o016 delivery","o017 pickup","o017 delivery","o018 pickup","o018 delivery","o019 pickup","o019 delivery","o020 pickup","o020 delivery","o021 pickup","o021 delivery","o022 pickup","o022 delivery","o023 pickup","o023 delivery","o024 pickup","o024 delivery","d01 start depot","d01 end depot","d02 start depot","d02 end depot","d03 start depot","d03 end depot","d04 start depot","d04 end depot"],"drivers":[{"id":"d01","color":"#2563eb","start":48,"end":49,"frames":[[0.0,52.3676,4.9041,"idle",48],[2700.0,52.3676,4.9041,"driving",28],[4809.394,52.391545,4.919323,"waiting",28],[4809.394,52.391545,4.919323,"serving",28],[5027.394,52.391545,4.919323,"waiting",28],[5027.394,52.391545,4.919323,"driving",40],[5450.092,52.379232,4.903174,"waiting",40],[5779.0,52.379232,4.903174,"serving",40],[5895.0,52.379232,4.903174,"waiting",40],[5895.0,52.379232,4.903174,"driving",18],[6161.692,52.37045,4.88893,"waiting",18],[6161.692,52.37045,4.88893,"serving",18],[6446.692,52.37045,4.88893,"waiting",18],[6446.692,52.37045,4.88893,"driving",34],[6866.973,52.350708,4.858265,"waiting",34],[6866.973,52.350708,4.858265,"serving",34],[7123.973,52.350708,4.858265,"waiting",34],[7123.973,52.350708,4.858265,"driving",41],[7476.629,52.354451,4.831567,"waiting",41],[7476.629,52.354451,4.831567,"serving",41],[7548.629,52.354451,4.831567,"waiting",41],[7548.629,52.354451,4.831567,"driving",24],[8110.528,52.367871,4.875202,"waiting",24],[8577.0,52.367871,4.875202,"serving",24],[8847.0,52.367871,4.875202,"waiting",24],[8847.0,52.367871,4.875202,"driving",19],[9654.288,52.357593,4.939762,"waiting",19],[9654.288,52.357593,4.939762,"serving",19],[9744.288,52.357593,4.939762,"waiting",19],[9744.288,52.357593,4.939762,"driving",29],[10384.118,52.355725,4.984442,"waiting",29],[10384.118,52.355725,4.984442,"serving",29],[10483.118,52.355725,4.984442,"waiting",29],[10483.118,52.355725,4.984442,"driving",35],[10639.603,52.36403,4.985379,"waiting",35],[10639.603,52.36403,4.985379,"serving",35],[10749.603,52.36403,4.985379,"waiting",35],[10749.603,52.36403,4.985379,"driving",25],[10928.457,52.367985,4.990804,"waiting",25],[10928.457,52.367985,4.990804,"serving",25],[11152.457,52.367985,4.990804,"waiting",25],[11152.457,52.367985,4.990804,"driving",32],[11707.833,52.390595,4.938682,"waiting",32],[11707.833,52.390595,4.938682,"serving",32],[11934.833,52.390595,4.938682,"waiting",32],[11934.833,52.390595,4.938682,"driving",26],[12122.806,52.387847,4.922835,"waiting",26],[12122.806,52.387847,4.922835,"serving",26],[12336.806,52.387847,4.922835,"waiting",26],[12336.806,52.387847,4.922835,"driving",30],[12714.049,52.375428,4.904903,"waiting",30],[14171.0,52.375428,4.904903,"serving",30],[14379.0,52.375428,4.904903,"waiting",30],[14379.0,52.375428,4.904903,"driving",0],[14728.624,52.388714,4.922418,"waiting",0],[15300.0,52.388714,4.922418,"break",0],[17100.0,52.388714,4.922418,"waiting",0],[17545.0,52.388714,4.922418,"serving",0],[17680.0,52.388714,4.922418,"waiting",0],[17680.0,52.388714,4.922418,"driving",27],[19332.363,52.326125,4.919587,"waiting",27],[19332.363,52.326125,4.919587,"serving",27],[19486.363,52.326125,4.919587,"waiting",27],[19486.363,52.326125,4.919587,"driving",33],[19705.026,52.321904,4.898533,"waiting",33],[19705.026,52.321904,4.898533,"serving",33],[19888.026,52.321904,4.898533,"waiting",33],[19888.026,52.321904,4.898533,"driving",4],[20221.237,52.32746,4.874764,"waiting",4],[20221.237,52.32746,4.874764,"serving",4],[20396.237,52.32746,4.874764,"waiting",4],[20396.237,52.32746,4.874764,"driving",22],[22452.353,52.344532,4.883204,"waiting",22],[22452.353,52.344532,4.883204,"serving",22],[22700.353,52.344532,4.883204,"waiting",22],[22700.353,52.344532,4.883204,"driving",1],[22777.985,52.344353,4.876093,"waiting",1],[22777.985,52.344353,4.876093,"serving",1],[23051.985,52.344353,4.876093,"waiting",1],[23051.985,52.344353,4.876093,"driving",5],[23718.954,52.38892,4.832078,"waiting",5],[23718.954,52.38892,4.832078,"serving",5],[23813.954,52.38892,4.832078,"waiting",5],[23813.954,52.38892,4.832078,"driving",31],[24066.0,52.381635,4.850604,"waiting",31],[24066.0,52.381635,4.850604,"serving",31],[24342.0,52.381635,4.850604,"waiting",31],[24342.0,52.381635,4.850604,"driving",44],[24572.285,52.379963,4.875975,"waiting",44],[24572.285,52.379963,4.875975,"serving",44],[24691.285,52.379963,4.875975,"waiting",44],[24691.285,52.379963,4.875975,"driving",23],[25180.082,52.401989,4.898757,"waiting",23],[25180.082,52.401989,4.898757,"serving",23],[25364.082,52.401989,4.898757,"waiting",23],[25364.082,52.401989,4.898757,"driving",45],[26543.946,52.375232,4.972128,"waiting",45],[26543.946,52.375232,4.972128,"serving",45],[26676.946,52.375232,4.972128,"waiting",45],[26676.946,52.375232,4.972128,"driving",49],[27492.92,52.3676,4.9041,"waiting",49],[27492.92,52.3676,4.9041,"idle",49]],"plans":[[0.0,[42,34,43,35,26,0,27,4,22,1,5,23,14,15]],[292.0,[42,8,9,34,43,35,26,0,27,4,22,1,5,23,14,15]],[1384.0,[42,8,9,34,43,18,19,35,26,0,27,4,22,1,5,23,14,15]],[1800.0,[28,18,34,24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[2700.0,[18,34,24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[3993.0,[40,18,34,41,24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[5027.394,[18,34,41,24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[5895.0,[34,41,24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[6446.692,[41,24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[7123.973,[24,19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[7548.629,[19,29,35,25,26,0,27,4,22,1,5,23,14,15]],[8847.0,[29,35,25,26,0,27,4,22,1,5,23,14,15]],[8865.0,[29,35,25,32,26,0,27,33,4,22,1,5,23,14,15]],[9744.288,[35,25,32,26,0,27,33,4,22,1,5,23,14,15]],[10483.118,[25,32,26,0,27,33,4,22,1,5,23,14,15]],[10749.603,[32,26,0,27,33,4,22,1,5,23,14,15]],[10879.0,[32,26,30,0,27,33,4,22,1,31,5,23,14,15]],[11152.457,[26,30,0,27,33,4,22,1,31,5,23,14,15]],[11934.833,[30,0,27,33,4,22,1,31,5,23,14,15]],[12336.806,[0,27,33,4,22,1,31,5,23,14,15]],[12600.0,[0,27,33,4,22,1,31,5,23]],[14379.0,[27,33,4,22,1,31,5,23]],[17680.0,[33,4,22,1,31,5,23]],[18546.0,[33,4,22,1,44,31,5,23,45]],[19486.363,[4,22,1,44,31,5,23,45]],[19800.0,[4,22,1,5,31,44,23,45]],[19888.026,[22,1,5,31,44,23,45]],[20396.237,[1,5,31,44,23,45]],[22700.353,[5,31,44,23,45]],[23051.985,[31,44,23,45]],[23813.954,[44,23,45]],[24342.0,[23,45]],[24691.285,[45]],[25364.082,[]]]},{"id":"d02","color":"#dc2626","start":50,"end":51,"frames":[[0.0,52.3676,4.9041,"idle",50],[14836.0,52.3676,4.9041,"driving",10],[16287.558,52.316122,4.881555,"waiting",10],[17790.0,52.316122,4.881555,"serving",10],[18011.0,52.316122,4.881555,"waiting",10],[18011.0,52.316122,4.881555,"driving",11],[18628.643,52.360605,4.864914,"waiting",11],[18628.643,52.360605,4.864914,"serving",11],[18814.643,52.360605,4.864914,"waiting",11],[18814.643,52.360605,4.864914,"driving",51],[19260.645,52.3676,4.9041,"waiting",51],[19260.645,52.3676,4.9041,"idle",51]],"plans":[[0.0,[]],[14836.0,[11]],[18011.0,[]]]},{"id":"d03","color":"#059669","start":52,"end":53,"frames":[[0.0,52.3676,4.9041,"idle",52],[0.0,52.3676,4.9041,"driving",6],[477.729,52.38765,4.926127,"waiting",6],[4955.0,52.38765,4.926127,"serving",6],[5236.0,52.38765,4.926127,"waiting",6],[5236.0,52.38765,4.926127,"driving",2],[5265.592,52.389113,4.925885,"waiting",2],[5265.592,52.389113,4.925885,"serving",2],[5503.592,52.389113,4.925885,"waiting",2],[5503.592,52.389113,4.925885,"driving",7],[6455.116,52.345254,4.861759,"waiting",7],[6455.116,52.345254,4.861759,"serving",7],[6564.116,52.345254,4.861759,"waiting",7],[6564.116,52.345254,4.861759,"driving",46],[8701.819,52.370636,4.89088,"waiting",46],[8701.819,52.370636,4.89088,"serving",46],[8832.819,52.370636,4.89088,"waiting",46],[8832.819,52.370636,4.89088,"driving",12],[9052.692,52.381971,4.905577,"waiting",12],[9920.0,52.381971,4.905577,"serving",12],[10071.0,52.381971,4.905577,"waiting",12],[10071.0,52.381971,4.905577,"driving",47],[10811.598,52.41127,4.883724,"waiting",47],[10811.598,52.41127,4.883724,"serving",47],[10954.598,52.41127,4.883724,"waiting",47],[10954.598,52.41127,4.883724,"driving",3],[11361.363,52.400014,4.851868,"waiting",3],[11361.363,52.400014,4.851868,"serving",3],[11594.363,52.400014,4.851868,"waiting",3],[11594.363,52.400014,4.851868,"driving",38],[12318.079,52.367056,4.864092,"waiting",38],[12318.079,52.367056,4.864092,"serving",38],[12429.079,52.367056,4.864092,"waiting",38],[12429.079,52.367056,4.864092,"driving",36],[12453.328,52.366637,4.862444,"waiting",36],[12600.0,52.366637,4.862444,"break",36],[14400.0,52.366637,4.862444,"waiting",36],[15362.0,52.366637,4.862444,"serving",36],[15640.0,52.366637,4.862444,"waiting",36],[15640.0,52.366637,4.862444,"driving",13],[16895.547,52.328319,4.913853,"waiting",13],[16895.547,52.328319,4.913853,"serving",13],[17173.547,52.328319,4.913853,"waiting",13],[17173.547,52.328319,4.913853,"driving",39],[18337.644,52.36086,4.818347,"waiting",39],[18337.644,52.36086,4.818347,"serving",39],[18605.644,52.36086,4.818347,"waiting",39],[18605.644,52.36086,4.818347,"driving",37],[18718.879,52.367986,4.819861,"waiting",37],[18718.879,52.367986,4.819861,"serving",37],[18783.879,52.367986,4.819861,"waiting",37],[18783.879,52.367986,4.819861,"driving",53],[20112.437,52.3676,4.9041,"waiting",53],[20112.437,52.3676,4.9041,"idle",53]],"plans":[[0.0,[7,38,36,37,39]],[924.0,[28,29,7,38,36,37,39]],[1800.0,[2,7,46,47,3,38,36,37,39]],[5236.0,[7,46,47,3,38,36,37,39]],[5503.592,[46,47,3,38,36,37,39]],[6564.116,[47,3,38,36,37,39]],[8057.0,[12,47,3,38,36,13,37,39]],[8832.819,[47,3,38,36,13,37,39]],[9000.0,[47,3,38,36,13,39,37]],[10071.0,[3,38,36,13,39,37]],[10954.598,[38,36,13,39,37]],[11594.363,[36,13,39,37]],[12429.079,[13,39,37]],[15640.0,[39,37]],[17173.547,[37]],[18605.644,[]]]},{"id":"d04","color":"#d97706","start":54,"end":55,"frames":[[0.0,52.3676,4.9041,"idle",54],[2700.0,52.3676,4.9041,"driving",42],[4188.325,52.363344,4.867281,"waiting",42],[4188.325,52.363344,4.867281,"serving",42],[4355.325,52.363344,4.867281,"waiting",42],[4355.325,52.363344,4.867281,"driving",8],[4450.669,52.359251,4.870768,"waiting",8],[4450.669,52.359251,4.870768,"serving",8],[4540.669,52.359251,4.870768,"waiting",8],[4540.669,52.359251,4.870768,"driving",9],[5914.137,52.320967,4.923536,"waiting",9],[5914.137,52.320967,4.923536,"serving",9],[6045.137,52.320967,4.923536,"waiting",9],[6045.137,52.320967,4.923536,"driving",43],[6780.267,52.361143,4.932726,"waiting",43],[6780.267,52.361143,4.932726,"serving",43],[7003.267,52.361143,4.932726,"waiting",43],[7003.267,52.361143,4.932726,"driving",20],[7541.595,52.377435,4.898861,"waiting",20],[14825.0,52.377435,4.898861,"serving",20],[14887.0,52.377435,4.898861,"waiting",20],[14887.0,52.377435,4.898861,"driving",21],[15300.0,52.380623,4.937882,"break",21],[17100.0,52.380623,4.937882,"driving",21],[17571.233,52.38426,4.982406,"waiting",21],[17571.233,52.38426,4.982406,"serving",21],[17646.233,52.38426,4.982406,"waiting",21],[17646.233,52.38426,4.982406,"driving",16],[19418.166,52.389238,4.936114,"waiting",16],[19418.166,52.389238,4.936114,"serving",16],[19499.166,52.389238,4.936114,"waiting",16],[19499.166,52.389238,4.936114,"driving",17],[20081.816,52.404947,4.87649,"waiting",17],[20081.816,52.404947,4.87649,"serving",17],[20182.816,52.404947,4.87649,"waiting",17],[20182.816,52.404947,4.87649,"driving",14],[20895.807,52.376415,4.893406,"waiting",14],[23220.0,52.376415,4.893406,"serving",14],[23459.0,52.376415,4.893406,"waiting",14],[23459.0,52.376415,4.893406,"driving",15],[23850.505,52.362802,4.878293,"waiting",15],[23850.505,52.362802,4.878293,"serving",15],[24105.505,52.362802,4.878293,"waiting",15],[24105.505,52.362802,4.878293,"driving",55],[24492.005,52.3676,4.9041,"waiting",55],[24492.005,52.3676,4.9041,"idle",55]],"plans":[[0.0,[46,24,47,20,21,25]],[1442.0,[2,46,24,3,47,20,21,25]],[1800.0,[42,8,9,43,20,21]],[2700.0,[8,9,43,20,21]],[4355.325,[9,43,20,21]],[4540.669,[43,20,21]],[6045.137,[20,21]],[7003.267,[21]],[11197.0,[21,16,17]],[12600.0,[21,16,17,14,15]],[14887.0,[16,17,14,15]],[17646.233,[17,14,15]],[19499.166,[14,15]],[20182.816,[15]],[23459.0,[]]]}],"stops":[[[0.0,"planned",0],[14379.0,"next",0],[17680.0,"done",0]],[[0.0,"planned",0],[22700.353,"next",0],[23051.985,"done",0]],[[0.0,"hidden",-1],[1442.0,"planned",3],[1800.0,"planned",2],[5236.0,"next",2],[5503.592,"done",2]],[[0.0,"hidden",-1],[1442.0,"planned",3],[1800.0,"planned",2],[10954.598,"next",2],[11594.363,"done",2]],[[0.0,"planned",0],[19888.026,"next",0],[20396.237,"done",0]],[[0.0,"planned",0],[23051.985,"next",0],[23813.954,"done",0]],[[0.0,"next",2],[5236.0,"done",2]],[[0.0,"planned",2],[5503.592,"next",2],[6564.116,"done",2]],[[0.0,"hidden",-1],[292.0,"planned",0],[1800.0,"planned",3],[4355.325,"next",3],[4540.669,"done",3]],[[0.0,"hidden",-1],[292.0,"planned",0],[1800.0,"planned",3],[4540.669,"next",3],[6045.137,"done",3]],[[0.0,"hidden",-1],[14836.0,"next",1],[18011.0,"done",1]],[[0.0,"hidden",-1],[14836.0,"planned",1],[18011.0,"next",1],[18814.643,"done",1]],[[0.0,"hidden",-1],[8057.0,"planned",2],[8832.819,"next",2],[10071.0,"done",2]],[[0.0,"hidden",-1],[8057.0,"planned",2],[15640.0,"next",2],[17173.547,"done",2]],[[0.0,"planned",0],[12600.0,"planned",3],[20182.816,"next",3],[23459.0,"done",3]],[[0.0,"planned",0],[12600.0,"planned",3],[23459.0,"next",3],[24105.505,"done",3]],[[0.0,"hidden",-1],[11197.0,"planned",3],[17646.233,"next",3],[19499.166,"done",3]],[[0.0,"hidden",-1],[11197.0,"planned",3],[19499.166,"next",3],[20182.816,"done",3]],[[0.0,"hidden",-1],[1384.0,"planned",0],[5895.0,"next",0],[6446.692,"done",0]],[[0.0,"hidden",-1],[1384.0,"planned",0],[8847.0,"next",0],[9744.288,"done",0]],[[0.0,"planned",3],[7003.267,"next",3],[14887.0,"done",3]],[[0.0,"planned",3],[14887.0,"next",3],[17646.233,"done",3]],[[0.0,"planned",0],[20396.237,"next",0],[22700.353,"done",0]],[[0.0,"planned",0],[24691.285,"next",0],[25364.082,"done",0]],[[0.0,"planned",3],[1800.0,"planned",0],[7548.629,"next",0],[8847.0,"done",0]],[[0.0,"planned",3],[1800.0,"planned",0],[10749.603,"next",0],[11152.457,"done",0]],[[0.0,"planned",0],[11934.833,"next",0],[12336.806,"done",0]],[[0.0,"planned",0],[17680.0,"next",0],[19486.363,"done",0]],[[0.0,"hidden",-1],[924.0,"planned",2],[1800.0,"planned",0],[2700.0,"next",0],[5027.394,"done",0]],[[0.0,"hidden",-1],[924.0,"planned",2],[1800.0,"planned",0],[9744.288,"next",0],[10483.118,"done",0]],[[0.0,"hidden",-1],[10879.0,"planned",0],[12336.806,"next",0],[14379.0,"done",0]],[[0.0,"hidden",-1],[10879.0,"planned",0],[23813.954,"next",0],[24342.0,"done",0]],[[0.0,"hidden",-1],[8865.0,"planned",0],[11152.457,"next",0],[11934.833,"done",0]],[[0.0,"hidden",-1],[8865.0,"planned",0],[19486.363,"next",0],[19888.026,"done",0]],[[0.0,"planned",0],[6446.692,"next",0],[7123.973,"done",0]],[[0.0,"planned",0],[10483.118,"next",0],[10749.603,"done",0]],[[0.0,"planned",2],[12429.079,"next",2],[15640.0,"done",2]],[[0.0,"planned",2],[18605.644,"next",2],[18783.879,"done",2]],[[0.0,"planned",2],[11594.363,"next",2],[12429.079,"done",2]],[[0.0,"planned",2],[17173.547,"next",2],[18605.644,"done",2]],[[0.0,"hidden",-1],[3993.0,"planned",0],[5027.394,"next",0],[5895.0,"done",0]],[[0.0,"hidden",-1],[3993.0,"planned",0],[7123.973,"next",0],[7548.629,"done",0]],[[0.0,"planned",0],[1800.0,"planned",3],[2700.0,"next",3],[4355.325,"done",3]],[[0.0,"planned",0],[1800.0,"planned",3],[6045.137,"next",3],[7003.267,"done",3]],[[0.0,"hidden",-1],[18546.0,"planned",0],[24342.0,"next",0],[24691.285,"done",0]],[[0.0,"hidden",-1],[18546.0,"planned",0],[25364.082,"next",0],[26676.946,"done",0]],[[0.0,"planned",3],[1800.0,"planned",2],[6564.116,"next",2],[8832.819,"done",2]],[[0.0,"planned",3],[1800.0,"planned",2],[10071.0,"next",2],[10954.598,"done",2]]],"decisions":[{"t":0.0,"trigger":"release","solver":"alns","accepted":["o001","o003","o004","o008","o011","o012","o013","o014","o018","o019","o020","o022","o024"],"rejected":[]},{"t":292.0,"trigger":"release","solver":"insert","accepted":["o005"],"rejected":[]},{"t":924.0,"trigger":"release","solver":"insert","accepted":["o015"],"rejected":[]},{"t":1384.0,"trigger":"release","solver":"insert","accepted":["o010"],"rejected":[]},{"t":1442.0,"trigger":"release","solver":"insert","accepted":["o002"],"rejected":[]},{"t":1800.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":3600.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":3993.0,"trigger":"release","solver":"insert","accepted":["o021"],"rejected":[]},{"t":5400.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":7200.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":8057.0,"trigger":"release","solver":"insert","accepted":["o007"],"rejected":[]},{"t":8865.0,"trigger":"release","solver":"insert","accepted":["o017"],"rejected":[]},{"t":9000.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":10800.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":10879.0,"trigger":"release","solver":"insert","accepted":["o016"],"rejected":[]},{"t":11197.0,"trigger":"release","solver":"insert","accepted":["o009"],"rejected":[]},{"t":12600.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":14400.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":14836.0,"trigger":"release","solver":"insert","accepted":["o006"],"rejected":[]},{"t":16200.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":18000.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":18546.0,"trigger":"release","solver":"insert","accepted":["o023"],"rejected":[]},{"t":19800.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":21600.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":23400.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]},{"t":25200.0,"trigger":"tick","solver":"alns","accepted":[],"rejected":[]}],"events":[[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"release"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[0.0,"accept"],[292.0,"release"],[292.0,"accept"],[924.0,"release"],[924.0,"accept"],[1384.0,"release"],[1384.0,"accept"],[1442.0,"release"],[1442.0,"accept"],[3993.0,"release"],[3993.0,"accept"],[8057.0,"release"],[8057.0,"accept"],[8865.0,"release"],[8865.0,"accept"],[10879.0,"release"],[10879.0,"accept"],[11197.0,"release"],[11197.0,"accept"],[14836.0,"release"],[14836.0,"accept"],[18546.0,"release"],[18546.0,"accept"]]});
+        
+</script>
+</html>

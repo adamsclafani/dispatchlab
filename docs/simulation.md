@@ -164,6 +164,47 @@ both started inside their windows); total and maximum lateness; late breaks; ove
 distance. Wall-clock decision times are the only numbers that vary between runs, so
 they are reported with the metrics but kept out of the log.
 
+## Replay
+
+A day can be replayed on a map from its log (needs the `viz` extra):
+
+```bash
+uv run dispatchlab generate --orders 24 --drivers 4 --dynamic-share 0.5 --seed 3 -o day.json
+uv run dispatchlab simulate day.json --policy periodic:30m --seed 1 \
+    --spread 0.2 --incident-rate 0.05 --log day.jsonl
+uv run dispatchlab map --log day.jsonl day.json -o replay.html
+```
+
+[maps/city-replay.html](maps/city-replay.html) is the page these commands write. A time
+slider runs over the day, with a tick at each decision; play runs the day in 20 s to 10
+minutes, and the step buttons jump from decision to decision. At each moment the map
+shows:
+
+- Each driver where it is, the path it has driven (solid) and its plan ahead (dashed):
+  through the stop it is committed to, the stops of the latest plan it has not left
+  for yet, and its end depot.
+- Each order's pickup (filled) and delivery (outlined): hidden until the order is
+  released, gray until it is planned, then in the color of the driver whose plan it is
+  in, large while it is the driver's next stop, small once served, and red and dashed
+  once rejected or missed.
+- A panel with the clock, the last decision (its trigger, solver, and the orders it
+  accepted and rejected), order counts and what each driver is doing.
+
+`#t=<seconds>` at the end of the address opens the page at that time.
+
+Positions come from the log alone (`dispatchlab.sim.build_replay`). A driver drives in a
+straight line at constant speed over each leg; its driving time is the time from
+`depart` to `arrive` without the breaks it took on the road, and it stands still where
+it pulled over. A break after `arrive`, or before `depart` under the earliest policy,
+keeps it at the stop. At the end depot, the `arrive` event records check-in after the
+breaks taken there, so the driver is at the depot from the first one's `since`. Logs from before break events had `at` and `since` replay
+too, except that a driver who waited at the end depot for a break seems to drive until
+the break starts.
+
+The positions in between are the replay's: the dispatcher does not know them (see
+Limitations). Replays draw straight lines between stops; they do not follow roads,
+which would take an OSRM request for every planned leg of every decision.
+
 ## Testing
 
 - Determinism: the same scenario, policy and seed give the same log, on a city day with
@@ -180,6 +221,11 @@ they are reported with the metrics but kept out of the log.
   stops never reappear in a plan; a picked-up order stays in its driver's plan and is
   delivered by that driver. Corrupted logs show that the checks do fail.
 - Every order ends exactly once: delivered, rejected or missed.
+- Replay (`tests/test_sim_replay.py`): on random days and a city day with a break in the
+  middle of a drive, each leg in the replay takes the delay model's travel time at
+  constant speed, drivers are at each stop when they serve it, and the replayed plans
+  match the plan events, shrinking by one stop at each departure. Hand-built days place
+  drivers around each kind of break.
 
 ## Results
 

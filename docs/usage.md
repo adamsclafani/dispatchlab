@@ -217,7 +217,8 @@ a dashed line from pickup to delivery. A box in the corner sums up the solution.
 download it and open it in a browser.
 
 The map works for any solution, including infeasible ones and the stops served in a
-simulation (`dispatchlab simulate ... --solution served.json`).
+simulation (`dispatchlab simulate ... --solution served.json`). The problem argument can
+be a scenario file.
 
 Problems with x/y coordinates are drawn on a blank plane. Lat/lon problems use
 OpenStreetMap's Humanitarian tiles by default, since the main OpenStreetMap tile servers
@@ -246,6 +247,31 @@ route_map(instance, solution, geometry=OsrmGeometry("http://localhost:5000")).sa
 
 `POST /map` takes `{"problem": ..., "solution": ...}` and returns the same page; it uses
 the server's `DISPATCHLAB_OSRM_URL`.
+
+### Replaying a simulated day
+
+```bash
+uv run dispatchlab map --log day.jsonl day.json -o replay.html
+```
+
+draws the day a simulation log records (`dispatchlab simulate ... --log day.jsonl`)
+with a time slider: drivers move along their legs and stop for their breaks, with the
+path they have driven and the plan ahead, and orders' stops change as they are
+released, planned, served, rejected or missed. Give the scenario or problem the log
+was simulated on. Replays draw straight lines between stops and take `--tiles` but not
+road geometry, and `POST /map` draws solutions only. See "Replay" in
+[simulation.md](simulation.md); [docs/maps/city-replay.html](maps/city-replay.html) is an
+example.
+
+From Python:
+
+```python
+from dispatchlab.sim import Scenario, read_log
+from dispatchlab.viz import replay_map
+
+problem = Scenario.from_json_file("day.json").problem
+replay_map(problem, read_log("day.jsonl")).save("replay.html")
+```
 
 ## Road travel times with OSRM
 

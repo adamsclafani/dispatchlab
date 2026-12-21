@@ -111,6 +111,7 @@ and how it is tested is in [docs/simulation.md](docs/simulation.md).
 uv sync --extra api --extra viz
 uv run dispatchlab serve                    # REST API on http://127.0.0.1:8000/docs
 uv run dispatchlab map examples/tiny_problem.json solution.json -o routes.html
+uv run dispatchlab map --log day.jsonl day.json -o replay.html   # replay a simulated day
 
 docker build -t dispatchlab . && docker run --rm -p 8000:8000 dispatchlab
 jq '{problem: ., time_limit: 5}' examples/tiny_problem.json \
@@ -120,7 +121,9 @@ jq '{problem: ., time_limit: 5}' examples/tiny_problem.json \
 The API solves and checks problems (`POST /solve`, `POST /check`), runs long solves as
 background jobs (`POST /jobs`), and draws maps (`POST /map`). Maps show each route in
 its own color with numbered stops whose popups give the planned arrival, time window
-and load; [docs/maps/tiny-routes.html](docs/maps/tiny-routes.html) is an example.
+and load; [docs/maps/tiny-routes.html](docs/maps/tiny-routes.html) is an example. A
+simulated day can be replayed from its log with a time slider
+([docs/maps/city-replay.html](docs/maps/city-replay.html)).
 Endpoints, limits, maps, OSRM road travel times and Docker are described in
 [docs/usage.md](docs/usage.md).
 

@@ -44,6 +44,19 @@ All notable changes to dispatchlab are listed here. The format follows
   (3 to 9 of 60 per instance before).
 - `Problem.break_policy`: `"flexible"` (the default) or `"earliest"`, the policy of
   0.1.0, kept for comparison.
+- Replay maps of simulated days (#19): `dispatchlab map --log day.jsonl scenario.json
+  -o replay.html` draws a simulation log with a time slider (ticks at each decision,
+  play, step from decision to decision). Drivers move along their legs and stop where
+  they take their breaks, on the road or at a stop; their driven paths and remaining
+  plans are drawn, and the orders' stops show when they are released, planned, served,
+  rejected or missed. A panel gives the clock, the last decision, order counts and what
+  each driver is doing. `#t=<seconds>` opens the page at a given time. From Python:
+  `dispatchlab.viz.replay_map`, built on `dispatchlab.sim.build_replay`, which needs
+  no extra. Replays draw straight lines between stops.
+  [docs/maps/city-replay.html](docs/maps/city-replay.html) is an example.
+- `break` events in simulation logs give where the break is taken (`at`: `stop`,
+  `road` or `arrival`) and since when the driver has been stopped for it (`since`), so
+  a replay can place the driver; logs without them still replay.
 
 ### Changed
 
@@ -58,6 +71,8 @@ All notable changes to dispatchlab are listed here. The format follows
 
 - `--osrm-url` is now a travel-matrix option of `solve`, `check`, `simulate` and `map`,
   not only `map`.
+- `map` takes scenario files as well as plain problem files, and its solution argument
+  is optional when `--log` is given (#19).
 - Problems are rejected when a driver's breaks cannot be taken one after another, in
   order of window start, each inside its window (#21). Every route of such a driver
   missed a break.
