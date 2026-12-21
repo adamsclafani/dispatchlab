@@ -8,6 +8,7 @@ pytest.importorskip("ortools")
 
 from hypothesis import HealthCheck, given, settings
 
+from dispatchlab.bench.generator import CityConfig, generate_city
 from dispatchlab.bench.lilim import load_instance
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
@@ -63,3 +64,22 @@ def test_solutions_always_pass_the_checker(instance: Instance) -> None:
 def test_registry() -> None:
     assert get_solver("ortools").name == "ortools"
     assert get_solver("ortools-vehicles").name == "ortools-vehicles"
+
+
+@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(instance=random_instances(max_orders=6, max_drivers=3, pinned=True, policies=["flexible"]))
+def test_flexible_breaks_accept_every_ortools_route(instance: Instance) -> None:
+    """OR-Tools places breaks anywhere on a leg too, so nothing is dropped (#16)."""
+    solver = OrTools(time_limit=0.1)
+    solver.solve(instance)
+    assert solver.last_info is not None
+    assert solver.last_info.dropped_orders == 0
+
+
+def test_no_order_is_dropped_on_a_city_day() -> None:
+    problem = generate_city(CityConfig(n_orders=30, n_drivers=5), seed=1)
+    inst = Instance.build(problem.model_copy(update={"break_policy": "flexible"}))
+    solver = OrTools(time_limit=2)
+    assert check_solution(inst, solver.solve(inst)).is_feasible
+    assert solver.last_info is not None
+    assert solver.last_info.dropped_orders == 0
