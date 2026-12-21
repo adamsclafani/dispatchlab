@@ -282,7 +282,7 @@ def test_reheats_when_a_vehicle_is_saved() -> None:
     # The second success leaves one vehicle, so no attempt follows it.
     assert [(r.iteration, r.reason) for r in stats.reheats] == [(1, "vehicle saved")]
 
-    # The vehicle trigger is off by default, and never fires under the distance objective.
+    # Off by default, and never under the distance objective.
     for alns in (
         ALNS(hierarchical=True, max_iterations=30, local_search=False, construction=start),
         ALNS(max_iterations=30, local_search=False, construction=start, reheat_on_vehicle=True),
@@ -369,4 +369,4 @@ def test_registry() -> None:
     vehicles = get_solver("alns-vehicles")
     assert isinstance(vehicles, ALNS)
     assert (vehicles.name, vehicles.hierarchical) == ("alns-vehicles", True)
-    assert (vehicles.reheat_after, vehicles.reheat_on_vehicle) == (250, False)
+    assert (vehicles.reheat_after, vehicles.reheat_on_vehicle) == (None, False)
