@@ -56,7 +56,8 @@ a plan that is feasible on paper runs exactly as scheduled when there are no del
   the driver cannot know the delay on the next leg. Both use one function,
   `break_start`.
 - A driver whose plan runs out drives to its end depot. If it gets new work later it
-  starts from there, and a break it could have taken in full while idle counts as taken.
+  starts from there, and breaks it could have taken in full while idle, one after
+  another, count as taken.
 
 A dispatcher decides which orders to accept and the remaining plan of each driver. It
 is called when orders are released (all orders released at the same moment together)

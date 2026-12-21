@@ -12,7 +12,8 @@ Commitment rules:
   started or is waiting for. Only the stops after it can be re-planned.
 * An order that has been picked up stays on that driver until it is delivered.
 * A driver whose plan runs out drives to its end depot. If it gets new work later, it
-  starts from there; a break it could have taken in full while idle counts as taken.
+  starts from there; breaks it could have taken in full while idle, one after another,
+  count as taken.
 
 A :class:`Dispatcher` decides which orders to accept and what the remaining plan of
 each driver is. It is called when orders are released (all orders released at the same

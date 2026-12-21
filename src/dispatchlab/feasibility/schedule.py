@@ -10,11 +10,14 @@ Schedule rules:
   departing, using the earliest-break policy:
 
   1. if the break window is already open, take the break now;
-  2. otherwise, if postponing it to the next stop would make it start after its window
-     closes, wait here until the window opens and take it;
+  2. otherwise, if postponing it to the next stop would make it, or a break behind it
+     (breaks wait in turn), start after its window closes, wait here until the window
+     opens and take it;
   3. otherwise postpone it.
 
   A break that can only start after its window closes is a ``BREAK_MISSED`` violation.
+  The model only accepts breaks that can be taken one after another inside their
+  windows, so this cannot happen in a valid problem; the check stays for safety.
   Breaks still pending when the driver reaches the end depot are not required: the
   shift is over.
 * Arriving at the end depot after ``shift.end`` is a ``SHIFT_END`` violation.

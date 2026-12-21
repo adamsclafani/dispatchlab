@@ -14,11 +14,13 @@ depot but not for one that is out: it still has to drive home. Such a driver get
 time. Its route is then never empty, and the trip home is always counted.
 
 Breaks follow the earliest-break policy as the engine applies it when the driver is
-free: a break the driver could have taken in full while idle counts as taken, and a
-break whose window has started is taken at once (late, if the window has closed). A
-driver with stand-ins or an anchor takes such breaks before the residual route starts,
-so that those come first; for other drivers the window is moved to open at the route's
-start and the scheduler takes the break there, with the same result.
+free: breaks the driver could have taken in full while idle, one after another, count
+as taken, and a break whose window has started is taken at once (late, if the window
+has closed). A driver with stand-ins or an anchor takes such breaks before the residual
+route starts, so that those come first; for other drivers the window is moved to open
+at the route's start and the scheduler takes the break there, with the same result. A
+break that the ones before it push past its window end gets its window end moved to
+when it starts, so the residual driver stays valid.
 
 Delays can make the current plan miss windows. The orders in it are accepted, so they
 must still be served: their deadlines (and the shift end, and break windows) are
