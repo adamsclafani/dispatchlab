@@ -26,14 +26,16 @@ def label(e: dict[str, Any]) -> str:
 
 def check_driver_timelines(log: Log) -> None:
     """Each driver is in one place at a time: depart X, arrive X, start X, complete X,
-    then breaks or rests, then the next departure. Times never go back."""
+    then breaks or rests, then the next departure. Flexible breaks may also come between
+    departing and arriving (on the way) or arriving and starting (at the stop). Times
+    never go back."""
     state: dict[str, tuple[str | None, str | None, float]] = {}  # (last event, where, t)
     follows: dict[str, set[str | None]] = {
         "depart": {None, "complete", "break", "rest", "arrive"},
-        "arrive": {"depart"},
-        "start": {"arrive"},
+        "arrive": {"depart", "break"},
+        "start": {"arrive", "break"},
         "complete": {"start"},
-        "break": {None, "complete", "break", "rest", "arrive"},
+        "break": {None, "complete", "break", "rest", "arrive", "depart"},
         "rest": {"arrive", None, "rest"},
     }
     for e in log:

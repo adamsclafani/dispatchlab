@@ -13,14 +13,17 @@ depot but not for one that is out: it still has to drive home. Such a driver get
 *anchor*, a pinned order of zero size picked up and delivered at its start at its start
 time. Its route is then never empty, and the trip home is always counted.
 
-Breaks follow the earliest-break policy as the engine applies it when the driver is
-free: breaks the driver could have taken in full while idle, one after another, count
-as taken, and a break whose window has started is taken at once (late, if the window
-has closed). A driver with stand-ins or an anchor takes such breaks before the residual
-route starts, so that those come first; for other drivers the window is moved to open
-at the route's start and the scheduler takes the break there, with the same result. A
-break that the ones before it push past its window end gets its window end moved to
-when it starts, so the residual driver stays valid.
+Breaks the driver could have taken in full while idle, one after another, count as
+taken, and so do the breaks it placed on the leg it is driving (flexible policy). The
+residual driver owes the others. Their windows are moved to open no earlier than the
+residual route starts, and a window that has closed is moved to open and close then:
+the break is overdue, and starts at once (late). Under the earliest-break policy the
+engine takes a break whose window has started as soon as the driver is free; a driver
+with stand-ins or an anchor takes it before the residual route starts, so that those
+come first, and for other drivers the moved window makes the scheduler take it at the
+route's start, with the same result. Under the flexible policy such a break may still
+go on any leg. A break that the ones before it push past its window end gets its window
+end moved to when it starts, so the residual driver stays valid.
 
 Delays can make the current plan miss windows. The orders in it are accepted, so they
 must still be served: their deadlines (and the shift end, and break windows) are
@@ -145,12 +148,13 @@ class _Builder:
         s = c.free_at
         if c.idle_since is not None:
             del pending[: rested(pending, c.idle_since, s)]
-        if c.on_board or self.anchored[c.driver]:  # stand-ins and the anchor come first
+        earliest = self.idx.problem.break_policy == "earliest"
+        if earliest and (c.on_board or self.anchored[c.driver]):  # stand-ins come first
             while pending and pending[0].window.start <= s:
                 s += pending.pop(0).duration
-        # The policy takes a break whose window has started at once, late if the window
-        # has closed. Moving such windows to start (and, if closed, end) at the new shift
-        # start keeps that, and keeps them inside the shift. Breaks are taken one after
+        # Moving windows to start (and, if closed, end) at the new shift start keeps them
+        # inside the shift; under the earliest policy it also keeps taking a break whose
+        # window has started at once, late if the window has closed. Breaks are taken one after
         # another, so one that those before it push past its window end is late too: its
         # window end moves to when it starts. Like the moves above, this describes the
         # driver's state and is not counted as relaxing the plan.

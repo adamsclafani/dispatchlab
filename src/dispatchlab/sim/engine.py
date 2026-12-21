@@ -1,15 +1,25 @@
 """The event loop: drivers carry out the current plan while orders arrive over time.
 
 Each driver works through its plan stop by stop and follows the same rules as the
-scheduler (:mod:`dispatchlab.feasibility.schedule`): it leaves as soon as service ends,
-waits at a stop that is not ready yet, and takes breaks by the earliest-break policy,
-looking ahead with planned travel times. Actual travel times come from the scenario's
-:class:`~dispatchlab.sim.scenario.DelayModel`.
+scheduler (:mod:`dispatchlab.feasibility.schedule`): it leaves as soon as service ends
+and waits at a stop that is not ready yet. Breaks follow the problem's break policy,
+decided with planned travel times:
+
+* ``"flexible"``: each time the driver sets off, it places its remaining breaks on the
+  rest of its plan as the scheduler would, from where and when it is, and takes those
+  placed on the leg ahead. A break starts as early as it can on its leg: before setting
+  off if its window is open, otherwise on the way (the driver pulls over) or, if the
+  driver gets there first, at the next stop before service. If no placement keeps the
+  plan on time, a break goes on the leg ahead only if postponing it would make it late.
+* ``"earliest"``: the earliest-break policy, at the stop before setting off.
+
+Actual travel times come from the scenario's :class:`~dispatchlab.sim.scenario.DelayModel`.
 
 Commitment rules:
 
 * The stop a driver is driving to, waiting at or serving is fixed; so is a break it has
-  started or is waiting for. Only the stops after it can be re-planned.
+  started or is waiting for, and so are the breaks it placed on the leg it is driving.
+  Only the stops after it can be re-planned.
 * An order that has been picked up stays on that driver until it is delivered.
 * A driver whose plan runs out drives to its end depot. If it gets new work later, it
   starts from there; breaks it could have taken in full while idle, one after another,
@@ -24,9 +34,11 @@ import heapq
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import IntEnum, StrEnum
+from itertools import pairwise
 from typing import Any, Protocol
 
 from dispatchlab.feasibility import RouteEvaluator, break_start
+from dispatchlab.feasibility.breaks import INF, Leg, fallback, place
 from dispatchlab.feasibility.schedule import sorted_breaks
 from dispatchlab.instance import Instance, NodeKind
 from dispatchlab.models import Break, Solution
@@ -43,7 +55,8 @@ class Status(StrEnum):
     """At a stop that is not ready yet."""
     SERVE = "serve"
     BREAK = "break"
-    """Waiting for or taking a break, at the stop where it last served."""
+    """Waiting for or taking a break: at the stop where it last served (earliest policy),
+    on the way to its next stop, or at that stop before service (flexible policy)."""
 
 
 class _Kind(IntEnum):
@@ -65,6 +78,18 @@ class DriverState:
     on_board: set[int] = field(default_factory=set)
     breaks_done: int = 0
     """Breaks started, waited for or rested, in order of window start."""
+    leg_from: int = 0
+    """Breaks done when the driver set off on its current leg."""
+    leg_to: int = 0
+    """Breaks to be done by the end of the current leg (flexible policy)."""
+    departed: float = 0.0
+    """When the driver set off on its current leg."""
+    left: float = 0.0
+    """Actual travel time still to drive on the current leg, while it is on a break."""
+    pause: bool = False
+    """Whether the travel event due next is a stop on the way for a break."""
+    break_at: str = "stop"
+    """Where the current break is: ``"stop"``, ``"road"`` or ``"arrival"``."""
     started: bool = False
     """Whether the driver has left its start depot."""
     prev: int = -1
@@ -153,6 +178,9 @@ class Simulator:
         problem = instance.problem
         self.breaks = [sorted(d.breaks, key=lambda b: b.window.start) for d in problem.drivers]
         self.break_specs = [sorted_breaks(d) for d in problem.drivers]
+        self.tables = self.evaluator.tables
+        """Per driver, the flexible break table, or ``None`` (earliest policy, or no
+        breaks: the two policies agree then)."""
         self.drivers = [
             DriverState(index=k, node=self.nodes.start(k), status=Status.IDLE, since=d.shift.start)
             for k, d in enumerate(problem.drivers)
@@ -326,6 +354,9 @@ class Simulator:
             return
         if resumed:
             self._rest(drv)
+        if self.tables[k] is not None:
+            self._depart(drv, here, nxt, self._leg_breaks(drv, here))
+            return
         breaks = self.break_specs[k]
         if drv.breaks_done < len(breaks):
             length = breaks[drv.breaks_done][2]
@@ -334,8 +365,30 @@ class Simulator:
             if start is not None:
                 drv.breaks_done += 1
                 drv.status, drv.since, drv.until = Status.BREAK, start, start + length
+                drv.break_at = "stop"
                 self._wake(drv, start)
                 return
+        self._depart(drv, here, nxt, drv.breaks_done)
+
+    def _leg_breaks(self, drv: DriverState, here: int) -> int:
+        """Breaks to be done by the end of the leg from ``here``, under the flexible policy."""
+        idx, k = self.nodes, drv.index
+        table = self.tables[k]
+        assert table is not None
+        dur = self.evaluator.dur
+        path = [here, *drv.plan, idx.end(k)]
+        legs: list[Leg] = [
+            (dur[a][b], idx.ready[b], idx.due[b], idx.service[b]) for a, b in pairwise(path)
+        ]
+        labels = [INF] * (table.n + 1)
+        labels[drv.breaks_done] = self.now
+        shift_end = idx.problem.drivers[k].shift.end
+        if plan := place(table, labels, legs, shift_end):
+            return plan[0]
+        return fallback(table, self.now, drv.breaks_done, legs[0], to_end=len(legs) == 1)
+
+    def _depart(self, drv: DriverState, here: int, nxt: int, leg_to: int) -> None:
+        t = self.now
         if drv.plan:
             drv.plan.pop(0)
         planned = self.instance.matrix.duration[here, nxt]
@@ -343,9 +396,33 @@ class Simulator:
         leg = float(self.instance.matrix.distance[here, nxt])
         self.distance += leg
         drv.status, drv.prev, drv.node, drv.since = Status.TRAVEL, here, nxt, t
+        drv.departed, drv.leg_from, drv.leg_to, drv.left = t, drv.breaks_done, leg_to, travel
         drv.started = True
         self._record("depart", driver=self._id(drv), **self._where(nxt), distance=leg)
-        self._wake(drv, t + travel)
+        self._drive(drv)
+
+    def _drive(self, drv: DriverState) -> None:
+        """Drive on from now: to the next break placed on this leg, if it starts on the
+        way, or else to the end of the leg."""
+        drv.status = Status.TRAVEL
+        if drv.breaks_done < drv.leg_to:
+            start = max(self.now, self.break_specs[drv.index][drv.breaks_done][0])
+            if drv.left > start - self.now:
+                drv.left -= start - self.now
+                drv.pause = True
+                self._wake(drv, start)
+                return
+        self._wake(drv, self.now + drv.left)
+        drv.left = 0.0
+
+    def _take_break(self, drv: DriverState, where: str) -> None:
+        """Start, or wait for, the next break placed on the current leg."""
+        _, _, length = self.break_specs[drv.index][drv.breaks_done]
+        start = max(self.now, self.break_specs[drv.index][drv.breaks_done][0])
+        drv.breaks_done += 1
+        drv.status, drv.since, drv.until = Status.BREAK, self.now, start + length
+        drv.break_at = where
+        self._wake(drv, start)
 
     def _rest(self, drv: DriverState) -> None:
         """Count breaks the driver could have taken while idle as taken."""
@@ -364,10 +441,28 @@ class Simulator:
             late = max(0.0, self.now - window.end)
             self._record("break", driver=self._id(drv), end=drv.until, late=late)
             self._wake(drv, drv.until)
-        else:  # the break is over
+        elif drv.break_at == "road":  # the break is over
+            self._drive(drv)
+        elif drv.break_at == "arrival":
+            self._settle(drv)
+        else:
             self._ready(drv)
 
     def _arrive(self, drv: DriverState) -> None:
+        if drv.pause:  # pull over for a break
+            drv.pause = False
+            self._take_break(drv, "road")
+            return
+        if self.nodes.kind[drv.node] is not NodeKind.END:
+            self._record("arrive", driver=self._id(drv), **self._where(drv.node))
+        self._settle(drv)
+
+    def _settle(self, drv: DriverState) -> None:
+        """At the end of a leg: take the breaks placed on it that are left, then wait for
+        the stop to be ready, or check in at the end depot."""
+        if drv.breaks_done < drv.leg_to:
+            self._take_break(drv, "arrival")
+            return
         idx, node = self.nodes, drv.node
         if idx.kind[node] is NodeKind.END:
             shift_end = idx.problem.drivers[drv.index].shift.end
@@ -381,7 +476,6 @@ class Simulator:
             if drv.plan:
                 self._ready(drv)
             return
-        self._record("arrive", driver=self._id(drv), **self._where(node))
         start = max(self.now, idx.ready[node])
         drv.status, drv.since = Status.WAIT, self.now
         self._wake(drv, start)
@@ -431,12 +525,12 @@ class Simulator:
             shift_start = idx.problem.drivers[k].shift.start
             free = max(self.now, shift_start)
             idle_since = max(drv.since, shift_start)
-        elif status is Status.BREAK:
+        elif status is Status.BREAK and drv.break_at == "stop":
             free = drv.until
-        elif status is Status.TRAVEL and idx.kind[node] is NodeKind.END:
+        elif status in (Status.TRAVEL, Status.BREAK) and idx.kind[node] is NodeKind.END:
             free = idle_since = self._planned_arrival(drv)
         else:
-            if status is Status.TRAVEL:
+            if status in (Status.TRAVEL, Status.BREAK):
                 start = max(self._planned_arrival(drv), idx.ready[node])
             elif status is Status.WAIT:
                 start = max(self.now, idx.ready[node])
@@ -452,15 +546,24 @@ class Simulator:
             node=node,
             free_at=free,
             idle_since=idle_since,
-            breaks_done=drv.breaks_done,
+            breaks_done=max(drv.breaks_done, drv.leg_to),
             on_board=tuple(sorted(on_board)),
             plan=tuple(drv.plan),
         )
 
     def _planned_arrival(self, drv: DriverState) -> float:
-        """Arrival by the planned travel time, or now if the driver is late already."""
+        """When the driver is ready for service at the end of its current leg, with the
+        planned travel time and the breaks placed on the leg; no earlier than it can be,
+        given the breaks it still has to take there."""
         planned = float(self.instance.matrix.duration[drv.prev, drv.node])
-        return max(self.now, drv.since + planned)
+        table = self.tables[drv.index]
+        if table is None or drv.leg_to == drv.leg_from:
+            return max(self.now, drv.departed + planned)
+        expected = table.ready(drv.departed, planned, drv.leg_from, drv.leg_to)
+        specs = self.break_specs[drv.index]
+        pending = sum(specs[b][2] for b in range(drv.breaks_done, drv.leg_to))
+        free = drv.until if drv.status is Status.BREAK else self.now
+        return max(expected, free + pending)
 
     def executed(self) -> Solution:
         """The stops actually served, as a solution; unserved orders are unassigned."""
