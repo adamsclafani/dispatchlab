@@ -25,6 +25,14 @@ All notable changes to dispatchlab are listed here. The format follows
   30 s and 3 seeds, `alns-vehicles` now needs 403.7 vehicles instead of 407 (best known:
   402), no instance uses more vehicles, and the mean distance gap goes from +0.8% to
   +1.0%. Repairs take a vehicle cap (`Context.max_vehicles`).
+- Optional reheats for `alns-vehicles` (#15): `reheat_after=n` restarts the
+  temperature schedule from the best solution after n iterations without a new best,
+  cooling within those n iterations, and `reheat_on_vehicle=True` restarts it whenever
+  the best solution saves a vehicle. `ALNS.last_stats.reheats` records each one. Both
+  are off by default, so results are unchanged: on Li & Lim 100 with 30 s and 3 seeds
+  the best setting from tuning did not narrow the seed spread (1.2% of the best known
+  distance against 1.0%), and the reheat after a saved vehicle cost lr207 a vehicle
+  with one seed. See "Reheating" in docs/alns.md.
 
 ### Changed
 

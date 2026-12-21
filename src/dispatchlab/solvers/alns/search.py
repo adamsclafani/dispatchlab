@@ -78,6 +78,17 @@ class FleetStats:
     """``budget``, ``one vehicle`` or ``every route failed``."""
 
 
+@dataclass(frozen=True)
+class Reheat:
+    """A restart of the temperature schedule from the best solution."""
+
+    iteration: int
+    reason: str
+    """``vehicle saved`` or ``no improvement``."""
+    temperature: float
+    """The new start temperature."""
+
+
 @dataclass
 class AlnsStats:
     """What one ALNS run did, available as ``ALNS.last_stats`` after :meth:`ALNS.solve`."""
@@ -96,6 +107,8 @@ class AlnsStats:
     of the partial solution being searched."""
     fleet: FleetStats | None = None
     """The fleet-minimization stage, under the hierarchical objective."""
+    reheats: list[Reheat] = field(default_factory=list)
+    """Restarts of the temperature schedule, under the hierarchical objective."""
     destroy: dict[str, OperatorStats] = field(default_factory=dict)
     repair: dict[str, OperatorStats] = field(default_factory=dict)
 
@@ -126,6 +139,14 @@ class ALNS:
     until every route has failed. The stage gets at most ``fleet_share`` of
     the time limit and of ``max_iterations``; the rest goes to the usual search, which
     starts from the stage's result with a fresh temperature schedule.
+
+    Under the hierarchical objective the search can also reheat, restarting the
+    temperature schedule from the best solution; both triggers are off by default, as
+    tuning found no reliable gain (docs/alns.md). With ``reheat_after`` the distance
+    stage reheats after that many iterations without a new best or reheat, cooling over
+    ``reheat_after`` iterations so the search settles again before the next. With
+    ``reheat_on_vehicle`` it reheats whenever the best solution saves a vehicle, over
+    the usual horizon; in the fleet stage, before the attempt after a success.
     """
 
     def __init__(
@@ -148,11 +169,15 @@ class ALNS:
         local_search: bool = True,
         fleet_share: float = 0.5,
         fleet_patience: int = 1000,
+        reheat_on_vehicle: bool = False,
+        reheat_after: int | None = None,
         construction: Solver | None = None,
         name: str | None = None,
     ) -> None:
         if not 0.0 <= fleet_share <= 1.0:
             raise ValueError("fleet_share must be between 0 and 1")
+        if reheat_after is not None and reheat_after < 1:
+            raise ValueError("reheat_after must be at least 1")
         self.hierarchical = hierarchical
         self.destroy = list(destroy) if destroy is not None else default_destroy()
         self.repair = list(repair) if repair is not None else default_repair()
@@ -172,6 +197,8 @@ class ALNS:
         self.local_search = local_search
         self.fleet_share = fleet_share
         self.fleet_patience = fleet_patience
+        self.reheat_on_vehicle = reheat_on_vehicle
+        self.reheat_after = reheat_after
         self.construction = construction if construction is not None else GreedyInsertion()
         self.name = name or ("alns-vehicles" if hierarchical else "alns")
         self.last_stats: AlnsStats | None = None
@@ -290,16 +317,22 @@ class _Run:
         if alns.hierarchical and alns.fleet_share > 0:
             self.fleet_stage()
 
-        if alns.max_iterations is not None:
-            horizon = alns.max_iterations - self.iteration
-        else:
-            horizon = alns.cooling_iterations
-        self.start_cooling(self.best, horizon)
-        since_best = 0
+        self.start_cooling(self.best, self.horizon_from(alns.max_iterations))
+        reheat_on_vehicle = alns.hierarchical and alns.reheat_on_vehicle
+        reheat_after = alns.reheat_after if alns.hierarchical else None
+        vehicles = self.best.vehicles
+        since_best = since_reheat = 0
         while (reason := self.stop_reason(self.iteration, since_best)) is None:
             since_best += 1
+            since_reheat += 1
             if self.iterate() == "new_best":
-                since_best = 0
+                since_best = since_reheat = 0
+                if reheat_on_vehicle and self.best.vehicles < vehicles:
+                    self.reheat("vehicle saved", alns.max_iterations)
+                vehicles = self.best.vehicles
+            elif reheat_after is not None and since_reheat >= reheat_after:
+                self.reheat("no improvement", alns.max_iterations, reheat_after)
+                since_reheat = 0
 
         stats.stopped_by = reason
         for weights, ops in ((self.destroy, stats.destroy), (self.repair, stats.repair)):
@@ -336,6 +369,7 @@ class _Run:
         complete, complete_cost = self.best, self.best_cost
         self.start_cooling(complete, fleet_iterations or alns.cooling_iterations)
         self.in_fleet_stage = True
+        saved = False
         tried: set[int] = set()
         while True:
             if complete.vehicles <= 1:
@@ -348,9 +382,13 @@ class _Run:
             if r is None:
                 fleet.stopped_by = "every route failed"
                 break
+            if saved and alns.reheat_on_vehicle:
+                self.best, self.best_cost = complete, complete_cost
+                self.reheat("vehicle saved", fleet_iterations)
             tried.add(r)
             fleet.attempts += 1
-            if self.attempt(complete, r, over_budget):
+            saved = self.attempt(complete, r, over_budget)
+            if saved:
                 complete, complete_cost = self.record_best(self.best, self.best_cost)
                 tried = set()
                 fleet.removed += 1
@@ -401,6 +439,19 @@ class _Run:
         self.horizon = self.iteration + horizon
         self.cooling = self.alns.end_ratio ** (1 / horizon) if horizon > 0 else 1.0
         self.temperature = self.alns.start_worse * sol.distance / math.log(2) or 1e-9
+
+    def horizon_from(self, end: int | None) -> int:
+        """Iterations to cool over: up to ``end`` (an iteration count) when given,
+        otherwise ``cooling_iterations``."""
+        return self.alns.cooling_iterations if end is None else end - self.iteration
+
+    def reheat(self, reason: str, end: int | None, horizon: int | None = None) -> None:
+        """Restart the temperature schedule from the best solution and record it. The
+        schedule cools over ``horizon`` iterations when given, but never past ``end``."""
+        self.current, self.current_cost = self.best, self.best_cost
+        left = self.horizon_from(end)
+        self.start_cooling(self.best, left if horizon is None else min(horizon, left))
+        self.stats.reheats.append(Reheat(self.iteration, reason, self.temperature))
 
     def iterate(self) -> str | None:
         """One destroy, repair and acceptance step; return the outcome as :meth:`accept`."""
