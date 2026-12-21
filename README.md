@@ -151,10 +151,10 @@ it needed before. OR-Tools with the same limit needs 431 and matches 16. The des
 comparison and the cases where ALNS is weaker are in [docs/alns.md](docs/alns.md).
 
 In simulated days where half the orders arrive during the day, re-planning with ALNS
-drives 15% to 21% less than only inserting new orders into the morning plan, on every
-one of 30 days. With travel-time delays, re-planning every 10 minutes also cuts total
-lateness from 260 to 141 minutes per day on average, and re-planning every 30 minutes
-does about as well for a third of the computing. The comparison is in
+drives 15% to 20% less than only inserting new orders into the morning plan, on every
+one of 30 days. With travel-time delays, re-planning every 30 minutes also cuts total
+lateness from 252 to 129 minutes per day on average; re-planning more often shortens
+routes further but does not reliably cut lateness more. The comparison is in
 [docs/simulation.md](docs/simulation.md#results).
 
 ## The problem format
@@ -189,6 +189,12 @@ vehicle and one driver:
   ]
 }
 ```
+
+Breaks are not stops in a route: the scheduler places them. By default a break may go
+anywhere on a leg, including partway through a drive, wherever it keeps the route on
+time. `"break_policy": "earliest"` takes each break as soon as its window opens
+instead, as dispatchlab 0.1.0 did. See
+[docs/conventions.md](docs/conventions.md#break-policies).
 
 From Python:
 
@@ -264,11 +270,9 @@ Each milestone is tracked as a GitHub issue.
 | M5 | Weeks 10-11 | Event-driven simulator with dynamic re-optimization | Done |
 | M6 | Weeks 12-13 | FastAPI service, route maps, Docker image | Done |
 
-Open follow-ups: a fleet-minimization stage
-([#14](https://github.com/adamsclafani/dispatchlab/issues/14)) and reheating
-([#15](https://github.com/adamsclafani/dispatchlab/issues/15)) for ALNS, flexible breaks
-([#16](https://github.com/adamsclafani/dispatchlab/issues/16)), and replaying a simulated
-day on a map ([#19](https://github.com/adamsclafani/dispatchlab/issues/19)).
+Open follow-ups: the long routes the ALNS fleet stage can leave behind
+([#23](https://github.com/adamsclafani/dispatchlab/issues/23)), and replaying a
+simulated day on a map ([#19](https://github.com/adamsclafani/dispatchlab/issues/19)).
 
 ## License
 

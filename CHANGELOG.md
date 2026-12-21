@@ -33,8 +33,28 @@ All notable changes to dispatchlab are listed here. The format follows
   the best setting from tuning did not narrow the seed spread (1.2% of the best known
   distance against 1.0%), and the reheat after a saved vehicle cost lr207 a vehicle
   with one seed. See "Reheating" in docs/alns.md.
+- Flexible break placement (#16): a break may go anywhere on a leg (at the stop the
+  driver leaves, partway through the drive, or while waiting at the next stop) where it
+  keeps the route feasible. The scheduler chooses the legs exactly and reports the
+  schedule that returns earliest; breaks pending at the end depot are allowed only
+  while their windows are still open. The incremental evaluator checks splices in
+  constant time with breaks pending, and the simulator follows the placement, pulling
+  over on the way when a break starts during a drive. OR-Tools routes now pass the
+  checker unchanged: on the city instances the adapter no longer drops any orders
+  (3 to 9 of 60 per instance before).
+- `Problem.break_policy`: `"flexible"` (the default) or `"earliest"`, the policy of
+  0.1.0, kept for comparison.
 
 ### Changed
+
+- Breaks are placed flexibly by default (#16). Problems without breaks, including all
+  Li & Lim instances, are unaffected. On the city instances (30 s, 3 seeds) greedy
+  needs 51 vehicles instead of 55, `alns-vehicles` 39.3 instead of 40.7 and
+  `ortools-vehicles` 41 instead of 52. Checking moves for drivers with breaks costs
+  more: ALNS runs about 1.3 times slower per iteration there. In simulated days with
+  delays, a break started late on 2 to 6 of 30 days per policy, where none did before:
+  a break placed late in its window has less room for delays. Set
+  `"break_policy": "earliest"` for the old behavior.
 
 - `--osrm-url` is now a travel-matrix option of `solve`, `check`, `simulate` and `map`,
   not only `map`.
