@@ -78,6 +78,13 @@ on lr204 about 5 times faster (10.8 s to 2.2 s), with exactly the same solutions
   iterations, then stays there. It falls per iteration, not per second, so a run is
   deterministic for a fixed seed. Under a time limit only the stopping point depends on
   the machine.
+- Under the hierarchical objective the search can reheat: go back to the best
+  solution and restart the temperature where a 5% longer solution is accepted half
+  the time. `reheat_after=n` reheats the distance stage after n iterations without a
+  new best or reheat, cooling to 1% over the next n iterations so the search settles
+  before the next reheat; `reheat_on_vehicle=True` reheats whenever the best solution
+  saves a vehicle. Both are off by default: neither gave a reliable gain (see
+  [Reheating](#reheating)).
 - Each new best solution is polished by M3 local search. Under the hierarchical
   objective local search may not open new routes, since it minimizes distance only.
 - A run stops at a time limit, an iteration limit or a number of iterations without a
@@ -86,7 +93,8 @@ on lr204 about 5 times faster (10.8 s to 2.2 s), with exactly the same solutions
 `ALNS.last_stats` reports what a run did: iterations, the stopping reason, every new
 best with its time, a trace per segment (current and best cost, temperature), per
 operator its uses, new bests, improvements, acceptances and final weight, and for
-`alns-vehicles` what the fleet stage did.
+`alns-vehicles` what the fleet stage did and every reheat with its iteration, reason
+and temperature.
 
 ## Fleet-minimization stage
 
@@ -200,6 +208,82 @@ Letting an attempt run past the share saves half a vehicle more, but on these
 instances an attempt can take most of the run, leaving the distance stage almost no
 time.
 
+### Reheating
+
+Simulated annealing cools per iteration, so a search that has cooled stays near the
+best solution even when that solution's routes are long. Under the vehicle objective
+this happens after a saved vehicle: on the 100-task lrc203, every seed ends at the
+best known 3 vehicles with routes 24% to 26% longer than the best known solution.
+Tracing it showed that the vehicles are not saved late: the fleet stage gets to 3
+vehicles within its first 40 iterations, spends the rest of its share failing to
+reach 2, and the distance stage then has about 1700 iterations with a fresh
+temperature. It accepts often but stays in a basin of long routes.
+
+Two triggers were tried, on the same 12 instances, 4 seeds, 30 s, 6 runs at a time:
+reheating whenever the best solution saves a vehicle (in the fleet stage, before the
+attempt after a success), and reheating after a number of iterations without a new
+best. Gaps are to the best solutions of this round, as in the tables above. Seed
+spread is the longest minus the shortest distance over the seeds of an instance,
+relative to the shortest distance any configuration found, averaged over the
+instances and at its worst.
+
+| Configuration | Vehicles (12 instances) | Distance gap | Gap at the same vehicles | Seed spread | Worst spread |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| After 250 iterations without a new best, cooling over 250 | 120.50 | +1.15% | +1.87% | 3.8% | 25.1% |
+| After 500, cooling over 500 | 120.50 | +1.86% | +2.57% | 6.9% | 35.8% |
+| After 250, cooling over 2000 | 120.75 | +1.41% | +2.20% | 5.6% | 23.4% |
+| No reheat | 120.75 | +1.88% | +2.68% | 6.6% | 27.8% |
+| After a saved vehicle | 120.25 | +2.18% | +2.80% | 5.7% | 24.6% |
+| After a saved vehicle, and after 500 cooling over 500 | 120.25 | +2.03% | +2.64% | 6.9% | 33.5% |
+| After a saved vehicle, and after 250 cooling over 250 | 120.25 | +2.17% | +2.79% | 6.8% | 33.7% |
+| After a saved vehicle, and after 250 cooling over 2000 | 120.25 | +2.45% | +3.07% | 6.9% | 33.2% |
+| After a saved vehicle, and after 500 cooling over 2000 | 120.25 | +2.47% | +3.08% | 6.9% | 31.0% |
+
+Restarting the usual 2000-iteration schedule every few hundred iterations keeps the
+search hot for good, so a reheat after no improvement cools over its own window. The
+reheat after a saved vehicle saves half a vehicle here, all on lrc1_2_2, but in a
+Li & Lim 100 run it cost lr207 a vehicle with one seed: with a fixed budget of 1500
+fleet-stage iterations, seed 0 finds the 2-vehicle solution at iteration 254 without
+it and never with it, since the attempt after a success starts hot. No instance may
+lose a vehicle, so it was dropped.
+
+The best reheat, after 250 iterations, was checked on 4 more seeds (4 to 7) against
+no reheat, with gaps to the best of these runs:
+
+| Seeds | Configuration | Vehicles | Gap at the same vehicles | Seed spread | Worst spread |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 4 to 7 | After 250, cooling over 250 | 120.50 | +3.19% | 6.8% | 34.9% |
+| 4 to 7 | No reheat | 120.50 | +3.72% | 7.4% | 31.7% |
+| 0 to 7 | After 250, cooling over 250 | 120.50 | +2.44% | 7.3% | 34.9% |
+| 0 to 7 | No reheat | 120.62 | +3.11% | 8.6% | 31.7% |
+
+Routes stay about 0.6 points shorter at the same vehicles and the mean spread
+narrower, but the worst spread is not: lr2_2_3 and lrc2_2_4, where the distance stage
+gets only about 200 iterations in 30 s, end 20% to 35% apart between seeds with or
+without reheats. The reheat only acts in the distance stage, which never adds a
+vehicle, so it cannot cost one.
+
+It was then run on Li & Lim 100 with every solver, 3 seeds and 30 s, as for the
+results below:
+
+| `alns-vehicles` | Vehicles (BKS 402) | At BKS, per seed | Mean distance gap | Seed spread | Worst spread |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| No reheat (reported below) | 403.7 | 46 to 49 | +1.0% | 1.0% | 26% (lr209) |
+| After 250, cooling over 250 | 403.7 | 48 to 50 | +0.9% | 1.2% | 25% (lr209) |
+
+Here seed spread is relative to the best known distance. lr112 gained a vehicle with
+one seed and lr207 lost one; lr207 is the timing race described under the fleet
+stage: with 6 runs at a time, seeds 0 and 2 leave the fleet stage at 3 vehicles and
+the distance stage removes the third route only at 16 to 21 s, with or without
+reheats. One lrc203 seed got shorter (13% above the best known instead of 26%), but
+lr206 got a new outlier, 20% above the best known with one seed. Plain `alns`, whose
+search is unchanged, moved by as much between the two runs (416.7 vehicles instead of
+416.3), so these differences are within the timing noise of a 30 s run, and the wider
+mean spread is the opposite of what reheating was for. Both reheats therefore stay off
+by default, so `alns-vehicles` runs exactly as before, and remain available as
+options. The outliers come from the fleet stage leaving a solution in a basin of long
+routes that no temperature schedule escaped in the time left; that is tracked in #23.
+
 ## OR-Tools adapter
 
 The routing model uses dispatchlab's node numbering, one vehicle per driver, distance
@@ -230,6 +314,9 @@ until it passes, and dropped orders are put back by cheapest insertion.
   lexicographic weights are tested directly.
 - The same seed gives the same solution and the same statistics, with and without
   the fleet stage.
+- Reheats: each trigger fires when it should and is recorded, a reheat after no
+  improvement restarts from the best solution and cools within its window, plain
+  `alns` never reheats, and the same seed still gives the same run with reheats.
 - Repairs never open a route beyond the fleet cap. The fleet stage removes routes
   until one is left when everything fits in one, and stops at its share of the budget
   and at its patience.
@@ -308,9 +395,11 @@ instance failed dispatchlab's check and had to be reinserted by cheapest inserti
   known 3 vehicles with distance 24% to 26% above the best known solution with every
   seed, as do one seed each of lr209 (+26%) and lrc206 (+19%). The seed spread (1.0%
   of the best known distance on average, 26% at worst) is narrower than before the
-  fleet stage (1.7%, 31%) but still wider than for `alns` (0.4%, 9%). Reheating when
-  the vehicle count drops (#15), or giving the distance stage a longer schedule, would
-  likely help.
+  fleet stage (1.7%, 31%) but still wider than for `alns` (0.4%, 9%). Reheating did
+  not help ([Reheating](#reheating)): the fleet stage saves these vehicles early and
+  leaves routes in a basin the distance stage does not escape in the time left.
+  Shortening routes between fleet attempts, or ending a hopeless attempt sooner, is
+  tracked in #23.
 - Speed. ALNS is pure Python and runs about 2000 to 7700 iterations in 30 s on the
   100-task instances measured, and 400 to 2000 on the 200-task ones. Local search gives
   a +12.8% answer in 0.25 s per instance; for a quick plan it is the better choice.
