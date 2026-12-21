@@ -7,6 +7,7 @@ import pytest
 from dispatchlab import __version__
 from dispatchlab.cli import EXIT_INFEASIBLE, EXIT_OK, EXIT_USAGE, main
 from dispatchlab.models import Problem, Solution
+from dispatchlab.sim import Scenario
 from tests.fake_osrm import FakeOsrm
 from tests.test_planar import planar_problem
 
@@ -186,6 +187,34 @@ def test_map_writes_html(tiny_problem_path: Path, tmp_path: Path) -> None:
     assert "leaflet" in html.lower()
 
 
+def test_map_replays_a_simulated_day(
+    tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("folium")
+    log, served = tmp_path / "day.jsonl", tmp_path / "served.json"
+    args = ["simulate", str(tiny_problem_path), "--log", str(log), "--solution", str(served)]
+    assert main(args) == EXIT_OK
+    out = tmp_path / "replay.html"
+    assert main(["map", "--log", str(log), str(tiny_problem_path), "-o", str(out)]) == EXIT_OK
+    assert f"Replay written to {out}" in capsys.readouterr().out
+    html = out.read_text()
+    assert "dispatchlabReplay(map_" in html
+    assert "o1 pickup" in html
+    # The stops served draw as a static map, from a scenario file too.
+    scenario = tmp_path / "scenario.json"
+    Scenario.from_json_file(tiny_problem_path).to_json_file(scenario)
+    assert main(["map", str(scenario), str(served), "-o", str(out)]) == EXIT_OK
+
+
+@pytest.mark.parametrize("extra", [[], ["s.json", "--log", "day.jsonl"]])
+def test_map_needs_a_solution_or_a_log(
+    extra: list[str], tiny_problem_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    pytest.importorskip("folium")
+    assert main(["map", str(tiny_problem_path), *extra, "-o", "x.html"]) == EXIT_USAGE
+    assert "either a solution file or --log" in capsys.readouterr().err
+
+
 def test_map_reports_osrm_failures(
     tiny_problem_path: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -206,7 +235,12 @@ def test_map_without_the_viz_extra(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setitem(sys.modules, "folium", None)
-    for name in ("dispatchlab.viz", "dispatchlab.viz.maps", "dispatchlab.viz.osrm"):
+    for name in (
+        "dispatchlab.viz",
+        "dispatchlab.viz.maps",
+        "dispatchlab.viz.osrm",
+        "dispatchlab.viz.replay",
+    ):
         monkeypatch.delitem(sys.modules, name, raising=False)
     args = ["map", str(tiny_problem_path), str(tmp_path / "s.json"), "-o", "x.html"]
     assert main(args) == EXIT_USAGE
