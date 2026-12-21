@@ -1,0 +1,200 @@
+"""Flexible break placement: the timing of a leg with breaks on it.
+
+Under the flexible policy a break may be taken anywhere on a leg between two points of
+a route: at the point the driver leaves, partway through the drive (the driver pulls
+over), or while waiting at the next point before service. A driver leaving at ``t``
+who takes breaks ``b`` to ``e - 1`` (in order of window start) on a leg of travel
+time ``tau``:
+
+* starts each break as early as it can: break ``b`` at ``max(t, a_b)``, each later one
+  at the later of the end of the break before it and its own window start ``a_k``;
+* drives whenever it is not on a break, so it is ready for service at the next point
+  at ``max(end of the last break, t + tau + total break length)``.
+
+Starting a break earlier on the same leg never makes anything later, so the only
+choice that matters is which leg each break goes on. A route is feasible if some
+choice keeps every stop, break and the shift end on time; the scheduler and the
+incremental evaluator search over the choices by keeping, for each point and each
+number of breaks taken, the earliest time service there can end (a *label*).
+
+The break starts have a closed form: break ``k`` starts at
+``max(t + P_k, K_k)``, where ``P_k`` is the length of the breaks before it on the leg
+and ``K_k`` the earliest it could start if the driver were free from the start of time.
+:class:`BreakTable` stores both, per pair ``(b, e)``, so a leg costs O(1).
+
+Breaks still pending when the driver reaches its end depot are allowed only if they
+can still be taken one after another after the return, each inside its window.
+"""
+
+from collections.abc import Sequence
+
+from dispatchlab.models.primitives import EPS
+
+BreakSpec = tuple[float, float, float]
+"""A break as (window start, window end, duration)."""
+
+INF = float("inf")
+
+
+class BreakTable:
+    """Per-driver constants for legs that take breaks ``b`` to ``e - 1``.
+
+    ``specs`` are the driver's breaks in the order they are taken (by window start).
+    For ``0 <= b <= e <= n``:
+
+    * ``span[b][e]``: their total length;
+    * ``floor[b][e]``: the earliest they can all be over, whenever the driver leaves
+      (``-inf`` when ``e == b``);
+    * ``limit[b][e]``: the latest departure from which they can all start inside their
+      windows (``inf`` when ``e == b``, ``-inf`` when no departure can);
+    * ``alive[b]``: ``limit[b][n]``, the latest time from which every break still
+      pending can be taken. A label later than that can never be completed.
+    """
+
+    __slots__ = ("alive", "earliest", "floor", "limit", "n", "offset", "span", "specs")
+
+    def __init__(self, specs: Sequence[BreakSpec]) -> None:
+        self.specs = tuple(specs)
+        n = self.n = len(specs)
+        self.span = [[0.0] * (n + 1) for _ in range(n + 1)]
+        self.floor = [[-INF] * (n + 1) for _ in range(n + 1)]
+        self.limit = [[INF] * (n + 1) for _ in range(n + 1)]
+        self.offset = [[0.0] * (n + 1) for _ in range(n + 1)]
+        """``offset[b][k]``: length of breaks ``b`` to ``k - 1`` (``P_k`` for a leg from b)."""
+        self.earliest = [[-INF] * (n + 1) for _ in range(n + 1)]
+        """``earliest[b][k]``: ``K_k``, the earliest break ``k`` can start on a leg from b."""
+        for b in range(n + 1):
+            done, length, limit = -INF, 0.0, INF
+            for e in range(b + 1, n + 1):
+                a, close, d = specs[e - 1]
+                start = max(done, a)  # K for break e - 1
+                self.offset[b][e - 1] = length
+                self.earliest[b][e - 1] = start
+                if start > close + EPS:
+                    limit = -INF
+                limit = min(limit, close - length)
+                done = start + d
+                length += d
+                self.span[b][e] = length
+                self.floor[b][e] = done
+                self.limit[b][e] = limit
+        self.alive = [self.limit[b][n] for b in range(n + 1)]
+
+    def ready(self, t: float, travel: float, b: int, e: int) -> float:
+        """When a driver leaving at ``t`` and taking breaks ``b`` to ``e - 1`` on a leg of
+        ``travel`` is ready for service at the next point. Windows are not checked."""
+        if e == b:
+            return t + travel
+        x = t + travel + self.span[b][e]
+        f = self.floor[b][e]
+        return f if f > x else x
+
+    def starts(self, t: float, b: int, e: int) -> list[float]:
+        """When breaks ``b`` to ``e - 1`` start on a leg left at ``t``."""
+        return [max(t + self.offset[b][k], self.earliest[b][k]) for k in range(b, e)]
+
+    def arrival(self, t: float, travel: float, b: int, e: int) -> float:
+        """When the driver reaches the next point. It drives whenever it is not on a
+        break, so breaks that start after it arrives are taken there, waiting."""
+        here, left = t, travel
+        for k, start in zip(range(b, e), self.starts(t, b, e), strict=True):
+            if left <= start - here:
+                break
+            left -= start - here
+            here = start + self.specs[k][2]
+        return here + left
+
+
+def advance(  # noqa: PLR0917 - hot path: positional arguments, no max() calls
+    table: BreakTable,
+    labels: Sequence[float],
+    travel: float,
+    ready: float,
+    due: float,
+    service: float,
+    shift_end: float | None,
+) -> tuple[list[float], list[int]]:
+    """Labels at the next point, given the labels at the current one.
+
+    ``labels[b]`` is the earliest time service at the current point ends with ``b``
+    breaks taken, or ``inf``. The next point is a stop (``ready``, ``due`` and
+    ``service`` apply) or, when ``shift_end`` is given, the end depot, where the label is
+    the arrival. Also returns, for each label, the number of breaks taken before the leg
+    (``-1`` if none): on ties, the most, so breaks go on the earliest legs.
+    """
+    n = table.n
+    new = [INF] * (n + 1)
+    pred = [-1] * (n + 1)
+    span, floor, limit, alive = table.span, table.floor, table.limit, table.alive
+    for b in range(n, -1, -1):
+        t = labels[b]
+        if t == INF:
+            continue
+        span_b, floor_b, limit_b = span[b], floor[b], limit[b]
+        for e in range(b, n + 1):
+            if e == b:
+                x = t + travel
+            else:
+                if t > limit_b[e] + EPS:
+                    break  # this break, and so every later one, would start too late
+                x = t + travel + span_b[e]
+                f = floor_b[e]
+                x = f if f > x else x
+            if shift_end is None:
+                x = ready if ready > x else x
+                if x > due + EPS:
+                    break  # taking more breaks on this leg only makes it later
+                x += service
+            elif x > shift_end + EPS:
+                break
+            if x > alive[e] + EPS:
+                continue  # a break still pending could no longer be taken
+            if x < new[e]:
+                new[e] = x
+                pred[e] = b
+    return new, pred
+
+
+def latest(  # noqa: PLR0917
+    table: BreakTable,
+    later: Sequence[float],
+    travel: float,
+    ready: float,
+    due: float,
+    service: float,
+    *,
+    to_end: bool,
+) -> list[float]:
+    """The inverse of :func:`advance`: latest service ends at the current point.
+
+    ``later[e]`` is the latest time service at the next point may end (the arrival, for
+    the end depot) with ``e`` breaks taken for the rest of the route to stay feasible,
+    or ``-inf``. Returns the same for the current point, per number of breaks taken.
+    """
+    n = table.n
+    span, floor, limit = table.span, table.floor, table.limit
+    out = [-INF] * (n + 1)
+    for b in range(n + 1):
+        best = -INF
+        for e in range(b, n + 1):
+            y = later[e]
+            if y == -INF:
+                continue
+            if not to_end:
+                y = min(due, y - service)
+                if ready > y:
+                    continue
+            if e == b:
+                x = y - travel
+            else:
+                if floor[b][e] > y:
+                    continue
+                x = min(y - travel - span[b][e], limit[b][e])
+            best = max(best, x)
+        out[b] = best
+    return out
+
+
+def end_limits(table: BreakTable, shift_end: float) -> list[float]:
+    """Latest arrival at the end depot per number of breaks taken (see :func:`latest`)."""
+    return [min(shift_end, alive) for alive in table.alive]

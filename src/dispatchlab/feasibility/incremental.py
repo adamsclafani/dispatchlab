@@ -23,7 +23,8 @@ result agrees with
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
-from dispatchlab.feasibility.schedule import BreakSpec, can_postpone, sorted_breaks
+from dispatchlab.feasibility.breaks import BreakSpec
+from dispatchlab.feasibility.schedule import can_postpone, sorted_breaks
 from dispatchlab.instance import Instance
 from dispatchlab.models.primitives import EPS
 
