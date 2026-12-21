@@ -372,8 +372,9 @@ only steer the search, and the reported distance is recomputed in double precisi
 
 Every OR-Tools solution is re-simulated with dispatchlab's scheduler. Without breaks,
 or under the flexible break policy (the default since #16), the two models agree:
-OR-Tools also lets a break start anywhere on a leg, and leaves one until after the
-route only while its window is still open. Under the earliest-break policy they do not
+OR-Tools also lets a break start anywhere on a leg, takes breaks in the same order (by
+window start; it is told to, #29), and leaves one until after the route only while its
+window is still open. Under the earliest-break policy they do not
 ([conventions](conventions.md#break-policies)): there OR-Tools routes may break later
 than dispatchlab allows. A route that fails the check drops the order at its first
 violation until it passes, and dropped orders are put back by cheapest insertion. On

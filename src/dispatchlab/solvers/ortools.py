@@ -22,8 +22,9 @@ slack than that may be rejected. Arc costs round to nearest and only steer the s
 
 The result is translated back to a :class:`Solution` and re-simulated with
 dispatchlab's own scheduler. Without breaks, or under the flexible break policy, the two
-models agree: OR-Tools also lets a break start anywhere on a leg, and leaves a break
-until after the route only if its window is still open then. Under the earliest-break
+models agree: OR-Tools also lets a break start anywhere on a leg, takes breaks in the
+same order (by window start), and leaves a break until after the route only if its
+window is still open then. Under the earliest-break
 policy they do not (see ``docs/conventions.md``). A route that fails dispatchlab's
 check drops the order at its first violation until it passes; dropped orders are then
 put back by cheapest feasible insertion where they fit. :attr:`OrTools.last_info`
