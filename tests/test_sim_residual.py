@@ -7,7 +7,7 @@ from hypothesis import strategies as st
 from dispatchlab.feasibility import check_solution
 from dispatchlab.instance import Instance
 from dispatchlab.models import Solution
-from dispatchlab.sim.engine import Decision, FixedPlan, Simulator
+from dispatchlab.sim.engine import Commitment, Decision, FixedPlan, Simulator
 from dispatchlab.sim.residual import Residual, build_residual
 from dispatchlab.sim.scenario import DelayModel
 from dispatchlab.solvers import ALNS, Given, GreedyInsertion
@@ -84,6 +84,20 @@ def test_at_the_start_the_residual_is_the_original_problem(tiny_problem_instance
     assert (res.instance.matrix.distance == inst.matrix.distance).all()
     assert res.plan == Solution(unassigned=tuple(o.id for o in inst.problem.orders))
     assert res.relaxed == 0
+
+
+def test_an_idle_driver_only_rests_for_breaks_that_fit_one_after_another() -> None:
+    # Idle at its depot from 0 s to 150 s, the driver could have taken the first break
+    # (0-100 s) but not the second, which then starts at 100 s and lasts until 200 s
+    # (#21). It is still pending, and its window has started.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2)], [driver("d1", breaks=[(0, 200, 100), (10, 200, 100)])]
+    )
+    depot = inst.nodes.start(0)
+    idle = Commitment(0, depot, free_at=150, idle_since=0, breaks_done=0, on_board=(), plan=())
+    res = build_residual(inst, [idle], [0])
+    (brk,) = res.instance.problem.drivers[0].breaks
+    assert (brk.window.start, brk.window.end, brk.duration) == (150, 200, 100)
 
 
 def test_orders_on_board_become_pinned_stand_in_pickups() -> None:

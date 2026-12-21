@@ -142,8 +142,7 @@ class _Builder:
         pending = sorted(drv.breaks, key=lambda b: b.window.start)[c.breaks_done :]
         s = c.free_at
         if c.idle_since is not None:
-            while pending and rested(pending[0], c.idle_since, s):
-                pending.pop(0)
+            del pending[: rested(pending, c.idle_since, s)]
         if c.on_board or self.anchored[c.driver]:  # stand-ins and the anchor come first
             while pending and pending[0].window.start <= s:
                 s += pending.pop(0).duration

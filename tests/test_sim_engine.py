@@ -6,8 +6,8 @@ from hypothesis import HealthCheck, given, settings
 
 from dispatchlab.feasibility import RouteEvaluator
 from dispatchlab.instance import Instance
-from dispatchlab.models import Problem, Solution
-from dispatchlab.sim.engine import Decision, FixedPlan, Simulator
+from dispatchlab.models import Break, Problem, Solution
+from dispatchlab.sim.engine import Decision, FixedPlan, Simulator, rested
 from dispatchlab.sim.scenario import DelayModel
 from dispatchlab.solvers import GreedyInsertion
 from tests.helpers import LineProvider, driver, line_instance, order
@@ -138,6 +138,28 @@ def test_idle_driver_resumes_from_the_end_depot_and_counts_its_rest() -> None:
     ]
     assert sim.log[16]["t"] == 3000
     assert sim.log[-1]["t"] == 3000 + 800
+
+
+@pytest.mark.parametrize(
+    ("windows", "idle_since", "now", "expected"),
+    [
+        ([(100, 150, 30)], 0, 130, 1),
+        ([(100, 150, 30)], 0, 129, 0),  # not over yet
+        ([(100, 150, 30)], 160, 400, 0),  # the window closed before the driver was idle
+        # Overlapping windows: the second can only start when the first ends (#21).
+        ([(0, 200, 100), (10, 200, 100)], 0, 150, 1),
+        ([(0, 200, 100), (10, 200, 100)], 0, 200, 2),
+        ([(0, 50, 10), (40, 45, 10)], 0, 100, 2),  # the second waits for its window
+    ],
+)
+def test_rested_counts_breaks_taken_one_after_another(
+    windows: list[tuple[float, float, float]], idle_since: float, now: float, expected: int
+) -> None:
+    breaks = [
+        Break.model_validate({"window": {"start": a, "end": b}, "duration": d})
+        for a, b, d in windows
+    ]
+    assert rested(breaks, idle_since, now) == expected
 
 
 def test_commitment_of_a_travelling_driver() -> None:

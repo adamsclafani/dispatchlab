@@ -112,11 +112,17 @@ class Dispatcher(Protocol):
         ...
 
 
-def rested(brk: Break, idle_since: float, now: float) -> bool:
-    """Whether a driver idle from ``idle_since`` to ``now`` could have taken ``brk`` in
-    full, starting inside its window."""
-    start = max(idle_since, brk.window.start)
-    return start <= brk.window.end + EPS and start + brk.duration <= now + EPS
+def rested(breaks: Sequence[Break], idle_since: float, now: float) -> int:
+    """How many of ``breaks`` (pending, in order of window start) a driver idle from
+    ``idle_since`` to ``now`` could have taken in full, one after another, each starting
+    inside its window."""
+    done = idle_since
+    for n, brk in enumerate(breaks):
+        start = max(done, brk.window.start)
+        if start > brk.window.end + EPS or start + brk.duration > now + EPS:
+            return n
+        done = start + brk.duration
+    return len(breaks)
 
 
 class Simulator:
@@ -342,10 +348,8 @@ class Simulator:
 
     def _rest(self, drv: DriverState) -> None:
         """Count breaks the driver could have taken while idle as taken."""
-        breaks = self.breaks[drv.index]
-        while drv.breaks_done < len(breaks) and rested(
-            breaks[drv.breaks_done], drv.since, self.now
-        ):
+        pending = self.breaks[drv.index][drv.breaks_done :]
+        for _ in range(rested(pending, drv.since, self.now)):
             drv.breaks_done += 1
             self._record("rest", driver=self._id(drv), since=drv.since)
 
