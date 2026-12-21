@@ -284,6 +284,78 @@ by default, so `alns-vehicles` runs exactly as before, and remain available as
 options. The outliers come from the fleet stage leaving a solution in a basin of long
 routes that no temperature schedule escaped in the time left; that is tracked in #23.
 
+### Fleet stage and long routes
+
+For #23 the fleet stage was traced on the same 12 instances (30 s, 6 runs at a time).
+Every stage ended at its share of the budget, inside an attempt that failed: that last
+attempt took on average 80% of the stage's time after construction, while the complete
+solution waited, polished only by local search. On lr2_2_3 the stage saved its
+vehicles within 9 iterations (about 5 s), spent about 10 s failing to save one more,
+and left the distance stage about 220 iterations; a plain `alns` run gets about 490 in
+all. Seeds 0 to 2 ended at 4 vehicles, 0%, 21% and 31% above the shortest of them,
+and the final distance followed the length the stage handed over (3340, 4207 and 4441
+became 3098, 3755 and 4061). Plain `alns` reached 4 vehicles too, with two of the
+seeds, within 2% of the shortest. lrc2_2_4 behaves the same, with about 210 iterations
+left.
+
+Four ways of using the time of the failing attempt were tried:
+
+- Shorten after each success: up to n iterations of the usual search on the complete
+  solution, the fleet capped at its vehicles, before the next attempt.
+- End hopeless attempts: give up an attempt that still misses more than half of the
+  orders it removed after 100 iterations, leaving the rest of the share to the distance
+  stage. A rule on unassigned orders that stop falling cannot tell hopeless attempts
+  apart: attempts that succeeded sat at one unassigned order for 400 to 520 iterations,
+  just like attempts that failed.
+- Distance first: a distance stage for a share of the time limit, then the fleet stage
+  with its usual share, then the distance stage again.
+- Interleave: a share of the attempts' iterations goes to a separate search for shorter
+  routes from the complete solution, which the distance stage then starts from;
+  attempts still remove routes from the unshortened solution.
+
+Seeds 0 to 7; gaps are to the shortest solution with the same number of vehicles found
+by any run, and a long run is one more than 10% above it. The current setting ran
+twice, in different sessions, to show the noise.
+
+| Configuration | Vehicles (12 instances) | Gap at the same vehicles | Long runs | Long runs on lr2_2_3 | Long runs on lrc2_2_4 | lc1_2_3 runs with 18 vehicles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Current setting | 120.75 | +3.93% | 12 of 96 | 4 of 8 | 6 of 8 | 0 of 8 |
+| Current setting, again | 120.50 | +4.04% | 11 | 4 | 6 | 0 |
+| Shorten for 100 iterations after each success | 121.12 | +2.44% | 6 | 0 | 6 | 3 |
+| Distance first, 0.1 of the time | 120.50 | +4.33% | 14 | 5 | 7 | 0 |
+| Distance first, 0.2 | 120.62 | +2.98% | 8 | 1 | 4 | 1 |
+| Distance first, 0.3 | 121.00 | +4.25% | 10 | 1 | 7 | 1 |
+| Distance first 0.2, and shorten for 100 | 120.50 | +2.51% | 4 | 1 | 1 | 2 |
+| Interleave 0.1 | 121.12 | +3.38% | 9 | 4 | 5 | 1 |
+| Interleave 0.2 | 120.88 | +2.96% | 8 | 4 | 3 | 1 |
+| Interleave 0.33 | 121.12 | +2.96% | 9 | 4 | 4 | 2 |
+
+With seeds 0 to 3 only, shortening for 50 iterations left as many long runs as the
+current setting (5 of 48 against 4), shortening for 200 left one but used 5 vehicles
+instead of 4 on lrc2_2_4 with two seeds, and ending hopeless attempts left 5.
+
+- Shortening after each success is the only change that removes the lr2_2_3 basin,
+  but it costs lc1_2_3 a vehicle with 3 seeds of 8. A shortened solution packs its
+  routes more tightly: from it the attempt at 17 vehicles fails, where from the
+  unshortened one it succeeds with every seed.
+- Interleaving keeps the unshortened solution for the attempts, but only 8 to 38
+  iterations of shortening fit into lr2_2_3's last attempt, too few to change the
+  result, and lc1_2_3 still loses its vehicle with 1 or 2 seeds.
+- Distance first looked best with seeds 0 to 3 and not with 4 to 7, and shares of 0.1
+  and 0.3 are no better than the current setting. Combined with shortening it has the
+  fewest long runs, but lc1_2_3 loses its vehicle with 2 seeds.
+- Ending hopeless attempts changes nothing on lr2_2_3 and lrc2_2_4, whose attempts are
+  still placing orders when the share runs out.
+- Nothing helps lrc2_2_4 reliably: its vehicles are saved within 4 iterations, and the
+  result depends on the 210 iterations that follow.
+
+The two runs of the current setting differ by 2 vehicles on lrc1_2_2 over 8 seeds, so
+differences of that size there are noise; lc1_2_3 used 18 vehicles in none of its 16
+runs. Every way found of giving the long routes more distance iterations takes them
+from the attempts or tightens the routes the attempts remove from, the same trade-off
+as the fleet share. No instance may lose a vehicle, so `alns-vehicles` is unchanged
+and #23 stays open.
+
 ## OR-Tools adapter
 
 The routing model uses dispatchlab's node numbering, one vehicle per driver, distance
@@ -398,8 +470,10 @@ instance failed dispatchlab's check and had to be reinserted by cheapest inserti
   fleet stage (1.7%, 31%) but still wider than for `alns` (0.4%, 9%). Reheating did
   not help ([Reheating](#reheating)): the fleet stage saves these vehicles early and
   leaves routes in a basin the distance stage does not escape in the time left.
-  Shortening routes between fleet attempts, or ending a hopeless attempt sooner, is
-  tracked in #23.
+  Shortening routes between fleet attempts, ending hopeless attempts, a distance stage
+  first and interleaving both searches were tried for #23, which stays open: each
+  either left the basins or cost a vehicle on the tuning instances
+  ([Fleet stage and long routes](#fleet-stage-and-long-routes)).
 - Speed. ALNS is pure Python and runs about 2000 to 7700 iterations in 30 s on the
   100-task instances measured, and 400 to 2000 on the 200-task ones. Local search gives
   a +12.8% answer in 0.25 s per instance; for a quick plan it is the better choice.
