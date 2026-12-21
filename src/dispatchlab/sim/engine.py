@@ -95,7 +95,8 @@ class DriverState:
     prev: int = -1
     """The node it left, while travelling."""
     since: float = 0.0
-    """When the current status began (departure time, while travelling)."""
+    """When the current status began (departure time, while travelling; when it stopped
+    to wait for or take a break, while on one)."""
     until: float = 0.0
     """When the current status ends, if the driver knows: service end or break end."""
     pending: bool = False
@@ -364,7 +365,7 @@ class Simulator:
             start = break_start(t, breaks, drv.breaks_done, next_done)
             if start is not None:
                 drv.breaks_done += 1
-                drv.status, drv.since, drv.until = Status.BREAK, start, start + length
+                drv.status, drv.since, drv.until = Status.BREAK, t, start + length
                 drv.break_at = "stop"
                 self._wake(drv, start)
                 return
@@ -439,7 +440,14 @@ class Simulator:
         if self.now < drv.until:  # the break starts now
             window = self.breaks[drv.index][drv.breaks_done - 1].window
             late = max(0.0, self.now - window.end)
-            self._record("break", driver=self._id(drv), end=drv.until, late=late)
+            self._record(
+                "break",
+                driver=self._id(drv),
+                at=drv.break_at,
+                since=drv.since,
+                end=drv.until,
+                late=late,
+            )
             self._wake(drv, drv.until)
         elif drv.break_at == "road":  # the break is over
             self._drive(drv)

@@ -150,8 +150,12 @@ The event log is JSON Lines, one event per line, in time order:
 {"t": 1996.0129579519248, "event": "complete", "driver": "d01", "order": "o004", "stop": "pickup"}
 ```
 
-Other events are `complete`, `break` (with `late`), `rest`, `reject` and `missed`;
-arriving at the end depot records the overtime. Each `plan` event lists every driver's
+Other events are `complete`, `break`, `rest`, `reject` and `missed`; arriving at the
+end depot records the overtime. A `break` gives where the driver takes it (`at`: `stop`
+before setting off, `road` partway through a drive, or `arrival` at the stop it drove
+to), since when it has been stopped for it (`since`, before `t` if it waited for the
+window to open), when it ends and how late it started. A break on arrival at the end
+depot comes before the `arrive` event, which records check-in after the break. Each `plan` event lists every driver's
 remaining stops after its committed one, so a day can be replayed or drawn.
 
 Metrics are computed from the log alone (`dispatchlab.sim.compute_metrics`): delivered,
