@@ -140,14 +140,14 @@ class ALNS:
     the time limit and of ``max_iterations``; the rest goes to the usual search, which
     starts from the stage's result with a fresh temperature schedule.
 
-    Also under the hierarchical objective, the search reheats: it restarts the
-    temperature schedule from the best solution when that solution saves a vehicle
-    (``reheat_on_vehicle``; in the fleet stage, before the attempt after a success) and,
-    in the distance stage, after ``reheat_after`` iterations without a new best or
-    reheat (off by default). A saved vehicle usually leaves long routes, and a cold
-    search rarely shortens them. A reheat after a saved vehicle cools over the usual
-    horizon; one after no improvement cools over ``reheat_after`` iterations, so the
-    search settles again before the next.
+    Also under the hierarchical objective, the distance stage reheats: after
+    ``reheat_after`` iterations without a new best or reheat it restarts the
+    temperature schedule from the best solution, cooling over ``reheat_after``
+    iterations so the search settles again before the next. The routes a saved vehicle
+    leaves are often long, and a cold search rarely shortens them. With
+    ``reheat_on_vehicle`` (off by default) it also reheats whenever the best solution
+    saves a vehicle, over the usual horizon; in the fleet stage, before the attempt
+    after a success.
     """
 
     def __init__(
@@ -171,7 +171,7 @@ class ALNS:
         fleet_share: float = 0.5,
         fleet_patience: int = 1000,
         reheat_on_vehicle: bool = False,
-        reheat_after: int | None = None,
+        reheat_after: int | None = 250,
         construction: Solver | None = None,
         name: str | None = None,
     ) -> None:
