@@ -12,7 +12,7 @@ import numpy as np
 
 from dispatchlab.instance import Instance
 from dispatchlab.matrix import TravelMatrix
-from dispatchlab.models import AnyLocation, Problem
+from dispatchlab.models import AnyLocation, Break, Problem, TimeWindow
 
 
 class LineProvider:
@@ -85,3 +85,22 @@ def line_instance(
     capacity: tuple[float, float] = (100.0, 10.0),
 ) -> Instance:
     return Instance.build(problem(orders, drivers, capacity), LineProvider())
+
+
+def with_unchecked_breaks(
+    instance: Instance, breaks: Sequence[tuple[float, float, float]], k: int = 0
+) -> Instance:
+    """``instance`` with driver ``k``'s breaks replaced without validation.
+
+    The model rejects breaks that cannot be taken one after another, so with valid
+    problems the scheduler never misses one. This builds such a problem anyway, to test
+    that the scheduler still reports the miss.
+    """
+    prob = instance.problem
+    unchecked = tuple(
+        Break.model_construct(window=TimeWindow(start=a, end=b), duration=dur)
+        for a, b, dur in breaks
+    )
+    drivers = list(prob.drivers)
+    drivers[k] = drivers[k].model_copy(update={"breaks": unchecked})
+    return Instance.build(prob.model_copy(update={"drivers": tuple(drivers)}), LineProvider())

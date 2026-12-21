@@ -76,6 +76,30 @@ class TestDriver:
         with pytest.raises(ValidationError, match="outside the shift"):
             make_driver(breaks=[{"window": {"start": 900, "end": 1100}, "duration": 30}])
 
+    def test_overlapping_breaks_that_fit_one_after_another(self) -> None:
+        # Taken by window start: 801-803, then 803-854, inside 802-851 (#21).
+        windows = [(802, 851, 51), (801, 960, 2)]
+        driver = make_driver(
+            breaks=[{"window": {"start": a, "end": b}, "duration": d} for a, b, d in windows]
+        )
+        assert len(driver.breaks) == 2
+
+    @pytest.mark.parametrize(
+        ("windows", "number"),
+        [
+            ([(0, 0, 1), (0, 0, 1)], 2),  # same instant: the second starts 1 s late
+            ([(0, 0, 52), (51, 51, 100)], 2),  # the first ends after the second closes
+            ([(100, 130, 10), (0, 200, 150)], 1),  # taken by window start, not as given
+        ],
+    )
+    def test_rejects_breaks_that_cannot_follow_each_other(
+        self, windows: list[tuple[float, float, float]], number: int
+    ) -> None:
+        with pytest.raises(ValidationError, match=f"break {number} cannot start inside"):
+            make_driver(
+                breaks=[{"window": {"start": a, "end": b}, "duration": d} for a, b, d in windows]
+            )
+
     def test_rejects_zero_length_break(self) -> None:
         with pytest.raises(ValidationError):
             make_driver(breaks=[{"window": {"start": 400, "end": 600}, "duration": 0}])

@@ -5,7 +5,7 @@ from hypothesis import strategies as st
 from dispatchlab.feasibility.schedule import RouteEvaluator, break_start, can_postpone
 from dispatchlab.feasibility.violations import ViolationKind, clock, duration
 from dispatchlab.instance import Instance
-from tests.helpers import driver, line_instance, order
+from tests.helpers import driver, line_instance, order, with_unchecked_breaks
 
 
 def kinds(instance: Instance, route: list[int], drv: int = 0) -> list[ViolationKind]:
@@ -140,9 +140,9 @@ class TestBreaks:
         assert sched.feasible
 
     def test_break_missed_after_a_long_break(self) -> None:
-        inst = line_instance(
-            [order("o1", 0.1, 0.2)],
-            [driver("d1", breaks=[(0, 10, 100), (20, 30, 10)])],
+        # The model rejects these breaks, since the second cannot follow the first.
+        inst = with_unchecked_breaks(
+            line_instance([order("o1", 0.1, 0.2)]), [(0, 10, 100), (20, 30, 10)]
         )
         p, d = pd(inst)
         sched = RouteEvaluator(inst).evaluate(0, [p, d])

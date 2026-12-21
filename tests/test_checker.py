@@ -6,7 +6,7 @@ import pytest
 from dispatchlab.feasibility import ViolationKind, check_solution
 from dispatchlab.instance import Instance
 from dispatchlab.models import Problem, Solution
-from tests.helpers import driver, line_instance, order
+from tests.helpers import driver, line_instance, order, with_unchecked_breaks
 
 K = ViolationKind
 
@@ -158,7 +158,8 @@ CASES: list[tuple[str, Instance, Solution, ViolationKind]] = [
     ),
     (
         "break missed",
-        line_instance([order("o1", 0.1, 0.2)], [driver("d1", breaks=[(0, 10, 100), (20, 30, 10)])]),
+        # The model rejects these breaks, since the second cannot follow the first.
+        with_unchecked_breaks(line_instance([order("o1", 0.1, 0.2)]), [(0, 10, 100), (20, 30, 10)]),
         solution({"d1": [pu("o1"), dl("o1")]}),
         K.BREAK_MISSED,
     ),
