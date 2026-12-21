@@ -54,6 +54,8 @@ class _DriverStart:
     start: float
     breaks: list[Break]
     shift_end: float
+    relaxed: int
+    """Break windows already relaxed because the breaks before them end too late."""
 
 
 @dataclass
@@ -148,14 +150,26 @@ class _Builder:
                 s += pending.pop(0).duration
         # The policy takes a break whose window has started at once, late if the window
         # has closed. Moving such windows to start (and, if closed, end) at the new shift
-        # start keeps that, and keeps them inside the shift.
-        pending = [
-            b if b.window.start >= s else Break(
-                window=TimeWindow(start=s, end=max(s, b.window.end)), duration=b.duration
-            )
-            for b in pending
-        ]  # fmt: skip
-        return _DriverStart(s, pending, max(drv.shift.end, s))
+        # start keeps that, and keeps them inside the shift. Breaks are taken one after
+        # another, so one that those before it push past its window end has missed it:
+        # its window end moves to when it starts, as for a break the plan misses.
+        moved: list[Break] = []
+        relaxed = 0
+        done = s
+        for b in pending:
+            opens = max(s, b.window.start)
+            closes = max(opens, b.window.end)
+            start = max(done, opens)
+            if start > closes + EPS:
+                closes = start
+                relaxed += 1
+            if (opens, closes) == (b.window.start, b.window.end):
+                moved.append(b)
+            else:
+                moved.append(Break(window=TimeWindow(start=opens, end=closes), duration=b.duration))
+            done = start + b.duration
+        shift_end = max(drv.shift.end, s, *(b.window.end for b in moved))
+        return _DriverStart(s, moved, shift_end, relaxed)
 
     def _driver(self, k: int) -> Driver:
         drv = self.idx.problem.drivers[k]
@@ -246,7 +260,7 @@ class _Builder:
 
     def build(self) -> Residual:
         plan = self._plan()
-        relaxed = 0
+        relaxed = sum(start.relaxed for start in self.starts)
         for round_ in range(MAX_RELAX_ROUNDS):
             instance = self._instance()
             changes = self._relax(instance, plan, generous=round_ >= MAX_RELAX_ROUNDS // 2)

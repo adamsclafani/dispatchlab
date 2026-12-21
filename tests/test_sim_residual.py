@@ -100,6 +100,21 @@ def test_an_idle_driver_only_rests_for_breaks_that_fit_one_after_another() -> No
     assert (brk.window.start, brk.window.end, brk.duration) == (150, 200, 100)
 
 
+def test_breaks_pushed_past_their_window_by_earlier_ones_are_relaxed() -> None:
+    # Back at its depot after both windows closed (delays), the driver takes the breaks
+    # one after another once it is free at 300 s: the second starts at 350 s, after its
+    # window has closed. Its window is relaxed to that, so the residual driver is valid.
+    inst = line_instance(
+        [order("o1", 0.1, 0.2)], [driver("d1", breaks=[(100, 200, 50), (150, 250, 50)])]
+    )
+    home = inst.nodes.end(0)
+    idle = Commitment(0, home, free_at=300, idle_since=240, breaks_done=0, on_board=(), plan=())
+    res = build_residual(inst, [idle], [0])
+    breaks = res.instance.problem.drivers[0].breaks
+    assert [(b.window.start, b.window.end) for b in breaks] == [(300, 300), (300, 350)]
+    assert res.relaxed == 1
+
+
 def test_orders_on_board_become_pinned_stand_in_pickups() -> None:
     inst = line_instance(
         [order("o1", 0.1, 0.5, pickup_service_time=50), order("o2", 0.3, 0.4, release_time=120)],
