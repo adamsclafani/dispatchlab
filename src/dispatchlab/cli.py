@@ -25,7 +25,7 @@ from dispatchlab.matrix import (
     OsrmProvider,
 )
 from dispatchlab.models import Problem, Solution
-from dispatchlab.sim import DelayModel, Policy, Scenario, SimulationResult, simulate
+from dispatchlab.sim import DelayModel, Policy, Scenario, SimulationResult, read_log, simulate
 from dispatchlab.solvers import SOLVERS, get_solver
 from dispatchlab.solvers.ortools import MissingDependencyError
 
@@ -141,13 +141,18 @@ def build_parser() -> argparse.ArgumentParser:
     fmap = commands.add_parser(
         "map",
         parents=[matrix],
-        help="draw routes on a map",
+        help="draw routes or a simulated day on a map",
         description="Draw a solution as an interactive HTML map (needs the viz extra). "
         "Works for the stops served in a simulation too (simulate --solution). With "
-        "--osrm-url, routes follow the roads; without it, they are straight lines.",
+        "--osrm-url, routes follow the roads; without it, they are straight lines. With "
+        "--log instead of a solution, draw a replay of a simulated day (simulate --log) "
+        "with a time slider; replays use straight lines.",
     )
-    fmap.add_argument("problem", type=Path, help="problem JSON file")
-    fmap.add_argument("solution", type=Path, help="solution JSON file")
+    fmap.add_argument("problem", type=Path, help="problem or scenario JSON file")
+    fmap.add_argument("solution", type=Path, nargs="?", help="solution JSON file")
+    fmap.add_argument(
+        "--log", type=Path, help="simulation event log (JSON Lines) to replay instead"
+    )
     fmap.add_argument("-o", "--out", type=Path, required=True, help="HTML file to write")
     fmap.add_argument(
         "--tiles",
@@ -264,13 +269,20 @@ def _simulate(args: argparse.Namespace) -> int:
 
 def _map(args: argparse.Namespace) -> int:
     try:
-        from dispatchlab.viz import maps  # noqa: PLC0415
+        from dispatchlab.viz import maps, replay  # noqa: PLC0415
         from dispatchlab.viz.osrm import OsrmGeometry  # noqa: PLC0415
     except ImportError as exc:
         raise MissingDependencyError(
             f"map needs the optional dependencies: pip install 'dispatchlab[viz]' ({exc})"
         ) from exc
-    problem = Problem.from_json_file(args.problem)
+    if (args.solution is None) == (args.log is None):
+        raise ValueError("map needs either a solution file or --log, not both")
+    problem = Scenario.from_json_file(args.problem).problem
+    if args.log is not None:
+        fmap = replay.replay_map(problem, read_log(args.log), tiles=args.tiles or maps.TILES)
+        fmap.save(str(args.out))
+        print(f"Replay written to {args.out}")
+        return EXIT_OK
     solution = Solution.model_validate_json(args.solution.read_bytes())
     instance = Instance.build(problem, _provider(args, problem))
     geometry = OsrmGeometry(args.osrm_url, profile=args.osrm_profile) if args.osrm_url else None

@@ -86,12 +86,29 @@ def route_map(
     ``{z}/{x}/{y}``, credited with ``attribution`` or its host name); x/y problems on a
     blank plane with straight lines, whatever ``geometry`` says.
     """
-    if attribution is None and "{z}" in tiles:
-        attribution = f"Map tiles: {urlsplit(tiles).netloc}"
     if report is None:
         report = summarize(instance, check_solution(instance, solution))
     builder = _MapBuilder(instance.problem, solution, report, geometry, (tiles, attribution))
     return builder.build()
+
+
+def base_map(planar: bool, tiles: str = TILES, attribution: str | None = None) -> folium.Map:
+    """An empty map: ``tiles`` for lat/lon problems (credited with ``attribution`` or
+    the tile server's host name), a blank plane for x/y problems."""
+    fmap = folium.Map(tiles=None, crs="Simple" if planar else "EPSG3857", control_scale=not planar)
+    if not planar:
+        if attribution is None and "{z}" in tiles:
+            attribution = f"Map tiles: {urlsplit(tiles).netloc}"
+        folium.TileLayer(tiles, attr=attribution, name="Map", control=False).add_to(fmap)
+    return fmap
+
+
+def fit(fmap: folium.Map, points: Sequence[LatLon]) -> None:
+    """Zoom ``fmap`` to show every point."""
+    if points:
+        lats = [p[0] for p in points]
+        lons = [p[1] for p in points]
+        fmap.fit_bounds([(min(lats), min(lons)), (max(lats), max(lons))], padding=(30, 30))
 
 
 class _MapBuilder:
@@ -117,12 +134,7 @@ class _MapBuilder:
             self.problems_at[v.driver_id, v.stop_index].append(v.message)
 
     def build(self) -> folium.Map:
-        fmap = folium.Map(
-            tiles=None, crs="Simple" if self.planar else "EPSG3857", control_scale=not self.planar
-        )
-        if not self.planar:
-            url, attr = self.tiles
-            folium.TileLayer(url, attr=attr, name="Map", control=False).add_to(fmap)
+        fmap = base_map(self.planar, *self.tiles)
         schedules = {s.driver_id: s for s in self.report.schedules}
         drivers = {d.id: d for d in self.problem.drivers}
         routes = [r for r in self.solution.routes if r.stops and r.driver_id in drivers]
@@ -137,10 +149,7 @@ class _MapBuilder:
         self._unassigned().add_to(fmap)
         folium.LayerControl(collapsed=False).add_to(fmap)
         fmap.get_root().html.add_child(folium.Element(self._summary()))  # type: ignore[attr-defined]
-        if self.points:
-            lats = [p[0] for p in self.points]
-            lons = [p[1] for p in self.points]
-            fmap.fit_bounds([(min(lats), min(lons)), (max(lats), max(lons))], padding=(30, 30))
+        fit(fmap, self.points)
         return fmap
 
     def _at(self, location: AnyLocation) -> LatLon:

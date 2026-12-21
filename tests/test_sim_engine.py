@@ -211,6 +211,75 @@ def test_a_flexible_break_is_taken_on_the_way() -> None:
     ]
 
 
+class HalfTime(DelayModel):
+    """Every leg takes half its planned time."""
+
+    def travel_time(self, planned: float, seed: int, origin: int, destination: int) -> float:
+        return planned / 2
+
+
+def break_days() -> dict[str, Simulator]:
+    """Days with one break each, one per place a break can be taken."""
+    return {
+        # On the way to the delivery: depart, break, arrive.
+        "road": run_fixed(long_leg()),
+        # At the pickup, which opens after the break: arrive, break, start.
+        "arrival": run_fixed(
+            line_instance(
+                [order("o1", 0.1, 0.2, pw=(500, 1000))],
+                [driver("d1", breaks=[(300, 400, 100)])],
+                break_policy="flexible",
+            )
+        ),
+        # Leaving the delivery at 300 s, the driver plans to be home at 900 s and places
+        # the break on the way, at 700 s. At half time it is home at 600 s and waits
+        # there: depart, break, then arrive at the end depot once the break is over.
+        "end": run_fixed(
+            line_instance(
+                [order("o1", 0.1, 0.6)],
+                [driver("d1", breaks=[(700, 850, 100)])],
+                break_policy="flexible",
+            ),
+            HalfTime(),
+        ),
+        # Earliest policy, at the delivery before setting off home.
+        "stop": run_fixed(
+            line_instance(
+                [order("o1", 0.1, 0.2)],
+                [driver("d1", breaks=[(150, 400, 100)])],
+                break_policy="earliest",
+            )
+        ),
+    }
+
+
+@pytest.mark.parametrize(
+    ("case", "before", "since", "t"),
+    [
+        ("road", "depart", 300, 300),
+        ("arrival", "arrive", 100, 300),
+        ("end", "depart", 600, 700),
+        ("stop", "complete", 200, 200),
+    ],
+)
+def test_breaks_record_where_and_since_when(case: str, before: str, since: float, t: float) -> None:
+    log = [e for e in break_days()[case].log if e.get("driver") == "d1"]
+    (n,) = [n for n, e in enumerate(log) if e["event"] == "break"]
+    assert log[n - 1]["event"] == before
+    assert log[n] == {
+        "t": t,
+        "event": "break",
+        "driver": "d1",
+        "at": "arrival" if case == "end" else case,
+        "since": since,
+        "end": t + 100,
+        "late": 0.0,
+    }
+    if case == "end":
+        assert log[n + 1]["event"] == "arrive"
+        assert log[n + 1]["stop"] == "end depot"
+
+
 def test_commitment_of_a_driver_on_a_break_on_the_way() -> None:
     seen = []
 
