@@ -10,12 +10,13 @@ from dispatchlab.models.primitives import (
     Seconds,
     TimeWindow,
 )
-from dispatchlab.models.problem import Problem
+from dispatchlab.models.problem import BreakPolicy, Problem
 from dispatchlab.models.solution import Route, Solution, Stop, StopKind
 
 __all__ = [
     "AnyLocation",
     "Break",
+    "BreakPolicy",
     "Driver",
     "Identifier",
     "Load",

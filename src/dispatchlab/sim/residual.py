@@ -237,6 +237,7 @@ class _Builder:
             orders=(*(self._order(o) for o in self.orders), *anchors),
             vehicles=self.idx.problem.vehicles,
             drivers=tuple(self._driver(k) for k in range(self.idx.n_drivers)),
+            break_policy=self.idx.problem.break_policy,
         )
         return Instance.build(problem, self.provider)
 
