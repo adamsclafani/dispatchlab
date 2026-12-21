@@ -2,7 +2,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from dispatchlab.feasibility.schedule import RouteEvaluator, break_start, can_postpone
+from dispatchlab.feasibility.breaks import can_postpone
+from dispatchlab.feasibility.schedule import RouteEvaluator, break_start
 from dispatchlab.feasibility.violations import ViolationKind, clock, duration
 from dispatchlab.instance import Instance
 from dispatchlab.models import BreakPolicy

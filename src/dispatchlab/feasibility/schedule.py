@@ -43,8 +43,16 @@ Schedule rules:
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from itertools import pairwise
 
-from dispatchlab.feasibility.breaks import INF, BreakSpec, BreakTable, advance
+from dispatchlab.feasibility.breaks import (
+    BreakSpec,
+    BreakTable,
+    Leg,
+    can_postpone,
+    fallback,
+    place,
+)
 from dispatchlab.feasibility.violations import Violation, ViolationKind, clock, duration
 from dispatchlab.instance import Instance, NodeKind
 from dispatchlab.models import Driver
@@ -119,24 +127,6 @@ def break_start(
     if can_postpone(breaks, first, next_done):
         return None
     return window_start
-
-
-def can_postpone(breaks: Sequence[BreakSpec], first: int, done: float) -> bool:
-    """Whether break ``first`` can wait for the next stop, where service ends at ``done``.
-
-    Breaks are taken in order, so the breaks behind it wait too. Taken in turn from
-    ``done``, each must start inside its window. A break whose window opens at or after
-    the time it is reached starts at its window start either way, and so does every
-    break after it, so the check stops there.
-    """
-    for k in range(first, len(breaks)):
-        window_start, window_end, length = breaks[k]
-        if done <= window_start:
-            return True
-        if done > window_end + EPS:
-            return False
-        done += length
-    return True
 
 
 class _InfeasibleError(Exception):
@@ -386,44 +376,16 @@ class _FlexibleRun(_RouteRun):
             raise _InfeasibleError
 
     def place(self) -> tuple[list[int], bool]:
-        """Breaks taken by the end of each leg, and whether the whole route is placed.
-
-        Leg ``g`` goes from the point after ``g`` stops to the next one. If every choice
-        fails at some point, only the legs before the last point some choice reaches are
-        planned.
-        """
-        idx, dur, table = self.idx, self.dur, self.table
+        """Breaks taken by the end of each leg (see :func:`~dispatchlab.feasibility.breaks.place`),
+        and whether the whole route is placed. Leg ``g`` starts after ``g`` stops."""
+        idx, dur = self.idx, self.dur
         path = [idx.start(self.driver), *self.route, idx.end(self.driver)]
-        last = len(path) - 1
-        labels = [self.t] + [INF] * table.n
-        preds: list[list[int]] = []
-        for m in range(1, last + 1):
-            prev, node = path[m - 1], path[m]
-            if m == last:
-                new, pred = advance(
-                    table, labels, dur[prev][node], 0.0, 0.0, 0.0, self.drv.shift.end
-                )
-            else:
-                new, pred = advance(
-                    table,
-                    labels,
-                    dur[prev][node],
-                    idx.ready[node],
-                    idx.due[node],
-                    idx.service[node],
-                    None,
-                )
-            if min(new) == INF:
-                break
-            labels = new
-            preds.append(pred)
-        reached = len(preds)
-        e = min(range(table.n, -1, -1), key=labels.__getitem__)  # ties: the most breaks
-        plan = [0] * reached
-        for m in range(reached, 0, -1):
-            plan[m - 1] = e
-            e = preds[m - 1][e]
-        return plan, reached == last
+        legs: list[Leg] = [
+            (dur[a][b], idx.ready[b], idx.due[b], idx.service[b]) for a, b in pairwise(path)
+        ]
+        labels = [self.t] + [float("inf")] * self.table.n
+        plan = place(self.table, labels, legs, self.drv.shift.end)
+        return plan, len(plan) == len(legs)
 
     def leg(self, nxt: int, served: int) -> tuple[float, float]:
         table, b = self.table, self.taken
@@ -445,17 +407,6 @@ class _FlexibleRun(_RouteRun):
         return table.arrival(t, travel, b, e), table.ready(t, travel, b, e)
 
     def fallback(self, nxt: int, b: int) -> int:
-        """Breaks taken by the end of the leg to ``nxt`` once every choice has failed: a
-        break goes on this leg only if postponing it past ``nxt`` would make it, or a
-        break behind it, start too late."""
-        idx, table = self.idx, self.table
-        t, travel = self.t, self.dur[self.here][nxt]
-        e = b
-        while e < table.n:
-            done = table.ready(t, travel, b, e)
-            if idx.kind[nxt] is not NodeKind.END:
-                done = max(done, idx.ready[nxt]) + idx.service[nxt]
-            if can_postpone(self.break_specs, e, done):
-                break
-            e += 1
-        return e
+        idx = self.idx
+        leg = (self.dur[self.here][nxt], idx.ready[nxt], idx.due[nxt], idx.service[nxt])
+        return fallback(self.table, self.t, b, leg, to_end=idx.kind[nxt] is NodeKind.END)

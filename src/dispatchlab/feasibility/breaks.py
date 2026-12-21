@@ -198,3 +198,70 @@ def latest(  # noqa: PLR0917
 def end_limits(table: BreakTable, shift_end: float) -> list[float]:
     """Latest arrival at the end depot per number of breaks taken (see :func:`latest`)."""
     return [min(shift_end, alive) for alive in table.alive]
+
+
+Leg = tuple[float, float, float, float]
+"""A leg as (travel time, ready, due, service) of the point it leads to; for the end
+depot the last three are ignored."""
+
+
+def place(
+    table: BreakTable, labels: Sequence[float], legs: Sequence[Leg], shift_end: float
+) -> list[int]:
+    """Breaks taken by the end of each leg, by the rule of the flexible policy.
+
+    ``labels`` are the labels at the start of the first leg, and the last leg goes to the
+    end depot. The placement is the one that gets the driver back earliest, ties going
+    to the most breaks taken early. If every placement fails at some point, only the
+    legs before the last point some placement reaches are returned: the list is then
+    shorter than ``legs``.
+    """
+    last = len(legs)
+    preds: list[list[int]] = []
+    for m, (travel, ready, due, service) in enumerate(legs, start=1):
+        end = shift_end if m == last else None
+        new, pred = advance(table, labels, travel, ready, due, service, end)
+        if min(new) == INF:
+            break
+        labels = new
+        preds.append(pred)
+    e = min(range(table.n, -1, -1), key=labels.__getitem__)  # ties: the most breaks
+    plan = [0] * len(preds)
+    for m in range(len(preds), 0, -1):
+        plan[m - 1] = e
+        e = preds[m - 1][e]
+    return plan
+
+
+def fallback(table: BreakTable, t: float, b: int, leg: Leg, *, to_end: bool) -> int:
+    """Breaks taken by the end of a leg left at ``t`` with ``b`` taken, once every
+    placement has failed: a break goes on the leg only if postponing it past the point
+    the leg leads to would make it, or a break behind it, start too late."""
+    travel, ready, _, service = leg
+    e = b
+    while e < table.n:
+        done = table.ready(t, travel, b, e)
+        if not to_end:
+            done = max(done, ready) + service
+        if can_postpone(table.specs, e, done):
+            break
+        e += 1
+    return e
+
+
+def can_postpone(breaks: Sequence[BreakSpec], first: int, done: float) -> bool:
+    """Whether break ``first`` can wait for the next stop, where service ends at ``done``.
+
+    Breaks are taken in order, so the breaks behind it wait too. Taken in turn from
+    ``done``, each must start inside its window. A break whose window opens at or after
+    the time it is reached starts at its window start either way, and so does every
+    break after it, so the check stops there.
+    """
+    for k in range(first, len(breaks)):
+        window_start, window_end, length = breaks[k]
+        if done <= window_start:
+            return True
+        if done > window_end + EPS:
+            return False
+        done += length
+    return True

@@ -35,10 +35,11 @@ from dispatchlab.feasibility.breaks import (
     BreakSpec,
     BreakTable,
     advance,
+    can_postpone,
     end_limits,
     latest,
 )
-from dispatchlab.feasibility.schedule import can_postpone, sorted_breaks
+from dispatchlab.feasibility.schedule import sorted_breaks
 from dispatchlab.instance import Instance
 from dispatchlab.models.primitives import EPS
 
