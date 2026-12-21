@@ -34,10 +34,10 @@ from dispatchlab.feasibility.breaks import (
     INF,
     BreakSpec,
     BreakTable,
-    advance,
     can_postpone,
     end_limits,
     latest,
+    step,
 )
 from dispatchlab.feasibility.schedule import sorted_breaks
 from dispatchlab.instance import Instance
@@ -500,18 +500,16 @@ class FlexibleRouteState(RouteState):
         ev = self.ev
         if to_end:
             shift_end = ev.drivers[self.driver].shift_end
-            new, _ = advance(self.table, labels, ev.dur[here][node], 0.0, 0.0, 0.0, shift_end)
-        else:
-            new, _ = advance(
-                self.table,
-                labels,
-                ev.dur[here][node],
-                ev.ready[node],
-                ev.due[node],
-                ev.service[node],
-                None,
-            )
-        return None if min(new) == INF else new
+            return step(self.table, labels, ev.dur[here][node], 0.0, 0.0, 0.0, shift_end)
+        return step(
+            self.table,
+            labels,
+            ev.dur[here][node],
+            ev.ready[node],
+            ev.due[node],
+            ev.service[node],
+            None,
+        )
 
     def _join_labels(self, labels: Sequence[float], here: int, k: int) -> bool:
         """Whether the original suffix from position ``k`` stays on time after ``here``,
@@ -519,7 +517,10 @@ class FlexibleRouteState(RouteState):
         new = self._advance(labels, here, self.path[k], k == len(self.path) - 1)
         if new is None:
             return False
-        return any(x <= y + EPS for x, y in zip(new, self.late[k], strict=True))
+        for x, y in zip(new, self.late[k], strict=True):  # noqa: SIM110 - no generator
+            if x <= y + EPS:
+                return True
+        return False
 
     def splice_feasible(self, i: int, middle: Sequence[int], k: int) -> bool:
         ev, path = self.ev, self.path
@@ -546,6 +547,7 @@ class FlexibleRouteState(RouteState):
         self, pickup: int, delivery: int, bound: list[float]
     ) -> Iterator[tuple[float, int, int]]:
         ev, path, dist = self.ev, self.path, self.ev.dist
+        table, dur, ready, due, service = self.table, ev.dur, ev.ready, ev.due, ev.service
         drv = ev.drivers[self.driver]
         last = len(path) - 1
         wp, vp = ev.weight[pickup], ev.volume[pickup]
@@ -553,6 +555,8 @@ class FlexibleRouteState(RouteState):
         prefix = self.cum_dist
         total = prefix[-1]
         dist_p, dist_d = dist[pickup], dist[delivery]
+        p_ready, p_due, p_service = ready[pickup], due[pickup], service[pickup]
+        d_ready, d_due, d_service = ready[delivery], due[delivery], service[delivery]
         cheapest = [_INF] * (last + 1)
         for j in range(last - 1, -1, -1):
             a, b = path[j], path[j + 1]
@@ -567,7 +571,7 @@ class FlexibleRouteState(RouteState):
             w, v = self.load_weight[i] + wp, self.load_volume[i] + vp
             if w > drv.max_weight or v > drv.max_volume:
                 continue
-            labels = self._advance(self.labels[i], a, pickup)
+            labels = step(table, self.labels[i], dur[a][pickup], p_ready, p_due, p_service, None)
             if labels is None:
                 continue
             here = pickup
@@ -579,7 +583,7 @@ class FlexibleRouteState(RouteState):
                 delta = head + dist[here][delivery] + dist_d[nxt] + total
                 delta -= prefix[j + 1] + base
                 if delta < bound[0]:
-                    done = self._advance(labels, here, delivery)
+                    done = step(table, labels, dur[here][delivery], d_ready, d_due, d_service, None)
                     if done is not None and self._join_labels(done, delivery, j + 1):
                         yield delta, i, j
                 if j + 1 == last:
@@ -589,7 +593,9 @@ class FlexibleRouteState(RouteState):
                     or self.load_volume[j + 1] + vp > drv.max_volume
                 ):
                     break
-                carried = self._advance(labels, here, nxt)
+                carried = step(
+                    table, labels, dur[here][nxt], ready[nxt], due[nxt], service[nxt], None
+                )
                 if carried is None:
                     break
                 labels = carried

@@ -155,6 +155,99 @@ def advance(  # noqa: PLR0917 - hot path: positional arguments, no max() calls
     return new, pred
 
 
+def step(  # noqa: PLR0917 - hot path: positional arguments, no max() calls
+    table: BreakTable,
+    labels: Sequence[float],
+    travel: float,
+    ready: float,
+    due: float,
+    service: float,
+    shift_end: float | None,
+) -> list[float] | None:
+    """:func:`advance` without predecessors, for the incremental evaluator: the labels
+    at the next point, or ``None`` if none is feasible."""
+    n = table.n
+    if n == 1:
+        return _step_one(table, labels, travel, ready, due, service, shift_end)
+    new = [INF] * (n + 1)
+    found = False
+    span, floor, limit, alive = table.span, table.floor, table.limit, table.alive
+    for b in range(n + 1):
+        t = labels[b]
+        if t == INF:
+            continue
+        span_b, floor_b, limit_b = span[b], floor[b], limit[b]
+        for e in range(b, n + 1):
+            if e == b:
+                x = t + travel
+            else:
+                if t > limit_b[e] + EPS:
+                    break
+                x = t + travel + span_b[e]
+                f = floor_b[e]
+                x = f if f > x else x
+            if shift_end is None:
+                x = ready if ready > x else x
+                if x > due + EPS:
+                    break
+                x += service
+            elif x > shift_end + EPS:
+                break
+            if x > alive[e] + EPS:
+                continue
+            if x < new[e]:
+                new[e] = x
+                found = True
+    return new if found else None
+
+
+def _step_one(  # noqa: PLR0912, PLR0917 - unrolled hot path
+    table: BreakTable,
+    labels: Sequence[float],
+    travel: float,
+    ready: float,
+    due: float,
+    service: float,
+    shift_end: float | None,
+) -> list[float] | None:
+    """:func:`step` for a driver with one break, unrolled: the common case."""
+    t0, t1 = labels
+    x0 = x1 = INF
+    if t0 != INF:
+        for e in (0, 1):
+            if e == 0:
+                x = t0 + travel
+            elif t0 > table.limit[0][1] + EPS:
+                break
+            else:
+                x = t0 + travel + table.span[0][1]
+                f = table.floor[0][1]
+                x = f if f > x else x
+            if shift_end is None:
+                x = ready if ready > x else x
+                if x > due + EPS:
+                    break
+                x += service
+            elif x > shift_end + EPS:
+                break
+            if e == 0:
+                if x <= table.alive[0] + EPS:
+                    x0 = x
+            else:
+                x1 = x
+    if t1 != INF:
+        x = t1 + travel
+        if shift_end is None:
+            x = ready if ready > x else x
+            x = x + service if x <= due + EPS else INF
+        elif x > shift_end + EPS:
+            x = INF
+        x1 = x if x < x1 else x1
+    if x0 == INF and x1 == INF:
+        return None
+    return [x0, x1]
+
+
 def latest(  # noqa: PLR0917
     table: BreakTable,
     later: Sequence[float],
